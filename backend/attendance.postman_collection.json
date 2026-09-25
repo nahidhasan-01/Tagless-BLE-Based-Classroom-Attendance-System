@@ -1,0 +1,239 @@
+{
+  "info": {
+    "name": "Tagless Attendance \u2014 Authenticated Python API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "username",
+      "value": "S1003"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "courseId",
+      "value": "1"
+    },
+    {
+      "key": "sessionId",
+      "value": "1"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{baseUrl}}/api/auth/login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "username",
+              "value": "{{username}}"
+            },
+            {
+              "key": "password",
+              "value": "{{password}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) { pm.collectionVariables.set('accessToken', pm.response.json().access_token); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/health"
+      }
+    },
+    {
+      "name": "My profile",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/auth/me"
+      }
+    },
+    {
+      "name": "My attendance",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/me/attendance"
+      }
+    },
+    {
+      "name": "Students (professor)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/students"
+      }
+    },
+    {
+      "name": "Courses",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/courses"
+      }
+    },
+    {
+      "name": "Sessions",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/sessions"
+      }
+    },
+    {
+      "name": "Attendance",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/sessions/{{sessionId}}/attendance"
+      }
+    },
+    {
+      "name": "Summary (professor)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/sessions/{{sessionId}}/summary"
+      }
+    },
+    {
+      "name": "Course roster (professor)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/courses/{{courseId}}/students"
+      }
+    },
+    {
+      "name": "Enroll student (professor)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/courses/{{courseId}}/enrollments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"university_id\": \"S1003\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Logout",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/auth/logout"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) { pm.collectionVariables.set('accessToken', ''); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Classrooms (professor)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/classrooms"
+      }
+    },
+    {
+      "name": "Create session (professor)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/sessions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"course_id\": 1,\n  \"classroom_id\": 1,\n  \"session_date\": \"2026-09-25\",\n  \"start_time\": \"10:00\",\n  \"end_time\": \"11:30\",\n  \"late_after_minutes\": 10,\n  \"attendance_window_before_minutes\": 15,\n  \"attendance_window_after_minutes\": 30\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) { pm.collectionVariables.set('sessionId', String(pm.response.json().data.session_id)); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Session detail",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/sessions/{{sessionId}}"
+      }
+    },
+    {
+      "name": "Start session (professor)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/sessions/{{sessionId}}/start"
+      }
+    },
+    {
+      "name": "Close session (professor)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/sessions/{{sessionId}}/close"
+      }
+    },
+    {
+      "name": "Cancel session (professor)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/sessions/{{sessionId}}/cancel"
+      }
+    }
+  ]
+}

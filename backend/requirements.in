@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+httpx
+pytest
+python-dotenv
+pwdlib[argon2]
+python-multipart
+
