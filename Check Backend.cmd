@@ -12,4 +12,3 @@ exit /b 0
 echo A check failed. Read the error above.
 pause
 exit /b 1
-

@@ -72,4 +72,3 @@ def main():
     print("Verified Java, Gradle and Android command-line tools are ready.", flush=True)
 if __name__ == "__main__":
     main()
-

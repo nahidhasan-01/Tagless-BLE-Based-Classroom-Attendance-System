@@ -16,4 +16,3 @@ if __name__ == "__main__":
     if not re.fullmatch(r"[1-9][0-9]{0,4}", raw_port) or int(raw_port) > 65535:
         raise SystemExit("PORT must be an integer between 1 and 65535.")
     uvicorn.run(app, host="127.0.0.1", port=int(raw_port))
-

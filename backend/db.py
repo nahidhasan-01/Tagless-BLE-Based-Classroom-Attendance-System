@@ -46,4 +46,3 @@ def validate_schema(connection):
 
 def rows(cursor):
     return [dict(row) for row in cursor]
-

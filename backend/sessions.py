@@ -169,4 +169,3 @@ def create_session_router(target, auth):
         return change_state(target, session_id, "cancel", user)
 
     return router
-

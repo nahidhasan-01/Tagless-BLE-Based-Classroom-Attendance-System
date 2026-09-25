@@ -73,4 +73,3 @@ Screenshots are saved in backend/test-artifacts.
 The API and static asset tests run through **Check Backend.cmd**.
 
 The Android student app is in ../student-android. BLE scanning and automatic attendance remain future stages. Click student names to open attendance history; active sessions support professor-recorded entry, temporary exit and re-entry.
-

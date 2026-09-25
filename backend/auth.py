@@ -152,4 +152,3 @@ class AuthService:
             if result.rowcount != 1:
                 raise unauthorized()
             connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user["user_id"],))
-

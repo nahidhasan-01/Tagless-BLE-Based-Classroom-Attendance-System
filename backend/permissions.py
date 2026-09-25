@@ -50,4 +50,3 @@ def session_scope(user):
               AND e.student_id = ? AND e.status = 'ACTIVE')
               OR EXISTS (SELECT 1 FROM attendance a WHERE a.session_id = cs.session_id
               AND a.student_id = ?))""", (user["user_id"], user["user_id"])
-

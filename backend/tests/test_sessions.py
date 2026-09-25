@@ -164,4 +164,3 @@ def test_concurrent_start_cannot_activate_two_conflicting_sessions(client):
     with ThreadPoolExecutor(max_workers=2) as executor:
         responses = list(executor.map(lambda identifier: client.post(f"/api/sessions/{identifier}/start"), [first, second]))
     assert sorted(response.status_code for response in responses) == [200, 409]
-

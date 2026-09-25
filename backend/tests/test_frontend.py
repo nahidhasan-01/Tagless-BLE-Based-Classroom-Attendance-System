@@ -20,4 +20,3 @@ def test_api_docs_remain_accessible_and_data_requires_auth(database):
         assert docs.status_code == 200
         assert "content-security-policy" not in docs.headers
         assert client.get("/api/students").status_code == 401
-

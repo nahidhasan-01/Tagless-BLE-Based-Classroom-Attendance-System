@@ -309,4 +309,3 @@ def create_app(path=None):
     app.include_router(create_session_router(target, auth))
     app.include_router(create_movement_router(target, auth))
     return app
-

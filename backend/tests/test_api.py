@@ -321,4 +321,3 @@ def test_schema_migration_is_repeatable(database):
     initialize_auth(database)
     with open_database(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 9
-
