@@ -1,0 +1,11 @@
+ï»¿backend/.venv/
+**/__pycache__/
+**/.pytest_cache/
+backend/.env
+*.db*
+*.log
+
+
+.android-tools/
+
+.publish-tools/
