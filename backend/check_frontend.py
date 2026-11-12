@@ -22,17 +22,24 @@ ROOT = Path(__file__).resolve().parent
 ARTIFACTS = ROOT / "test-artifacts"
 EDGE = Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
 
+def professor_nav(page,view):
+    button=page.locator('#professor-navigation [data-view="'+view+'"]')
+    group=button.locator('xpath=ancestor::details')
+    if group.count() and not group.evaluate('(element)=>element.open'):
+        group.locator('summary').click()
+    button.click()
+
 def main():
     ARTIFACTS.mkdir(exist_ok=True)
     if not EDGE.is_file():
         raise SystemExit("Microsoft Edge is required for this browser check.")
     with tempfile.TemporaryDirectory(prefix="classroom-ui-") as directory:
         copy = Path(directory) / "attendance.db"
-        destination = sqlite3.connect(copy)
-        with open_database() as source:
-            source.backup(destination)
-        destination.close()
+        with closing(sqlite3.connect(copy)) as destination:
+            with open_database() as source:
+                source.backup(destination)
         with closing(sqlite3.connect(copy)) as connection:
+            connection.execute("UPDATE class_sessions SET status='COMPLETED' WHERE status='ACTIVE'")
             joy_id = connection.execute("SELECT user_id FROM users WHERE university_id = 'S1003'").fetchone()[0]
             connection.execute("DELETE FROM enrollments WHERE student_id = ? AND course_id = 1", (joy_id,))
             connection.commit()
@@ -80,6 +87,9 @@ def main():
                     expect(page.locator("#workspace")).to_be_visible()
                     expect(page.locator("#stat-total")).not_to_have_text("—")
                     expect(page.locator("#loading")).to_be_hidden()
+                    expect(page.locator('#professor-view')).to_contain_text('Assigned courses')
+                    expect(page.locator('#professor-view')).to_contain_text('Today /')
+
                     assert page.evaluate("Object.keys(localStorage).length") == 0
                     assert page.evaluate("Object.keys(sessionStorage).length") == 0
                     page.screenshot(path=str(ARTIFACTS / "frontend-dashboard.png"), full_page=True)
@@ -89,7 +99,7 @@ def main():
                     page.screenshot(path=str(ARTIFACTS / "frontend-mobile.png"), full_page=True)
                     page.set_viewport_size({"width": 1440, "height": 1000})
 
-                    page.get_by_role("button", name="Students", exact=True).click()
+                    professor_nav(page,'students')
                     page.get_by_role("button", name="Enroll student", exact=False).first.click()
                     page.locator("#student-id").fill("not-a-real-student")
                     page.locator("#enroll-form").get_by_role("button", name="Enroll student", exact=True).click()
@@ -103,7 +113,7 @@ def main():
                     expect(page.locator("#roster-body")).to_contain_text("Demo Student Three")
                     page.locator("#roster-body").get_by_role("button", name="Demo Student Three", exact=True).click()
                     expect(page.locator("#history-title")).to_have_text("Demo Student Three")
-                    expect(page.locator("#history-content")).to_contain_text("Embedded Systems Lab")
+                    expect(page.locator("#history-content")).to_contain_text("No attendance history")
                     page.get_by_role("button", name="Close student history", exact=True).click()
 
                     page.on("dialog", lambda dialog: dialog.accept())
@@ -127,6 +137,17 @@ def main():
                     expect(row).to_contain_text("active")
                     row.get_by_role("button", name="Attendance", exact=True).click()
                     page.locator("#attendance-search").fill("S1001")
+                    expect(page.locator('#checkin-window')).to_contain_text('09:50')
+                    expect(page.locator('#checkin-window')).to_contain_text('10:20')
+                    live_student=page.evaluate("state.report.data.find(row=>row.university_id==='S1002').student_id")
+                    page.locator('#manual-reason').fill('Unsaved draft should survive a live poll.')
+                    page.evaluate("async id=>{await api('/sessions/'+state.sessionId+'/students/'+id+'/decision',{method:'PUT',body:{status:'PRESENT',reason:'Browser live refresh verification.'}});await refreshLiveAttendance();}",live_student)
+                    expect(page.locator('#manual-reason')).to_have_value('Unsaved draft should survive a live poll.')
+                    page.locator('#attendance-heading').click()
+                    page.evaluate('refreshLiveAttendance()')
+                    expect(page.locator('#live-status')).to_contain_text('Updated')
+                    assert page.evaluate("state.report.data.find(row=>row.university_id==='S1002').status")=="PRESENT"
+
                     movement_row = page.locator("#attendance-body tr")
                     movement_row.get_by_role("button", name="Record first entry", exact=True).click()
                     expect(movement_row).to_contain_text("First entry")
@@ -134,17 +155,27 @@ def main():
                     expect(movement_row).to_contain_text("Temporary exit")
                     movement_row.get_by_role("button", name="Record re-entry", exact=True).click()
                     expect(movement_row).to_contain_text("Re-entry")
+                    manual_student=page.locator('#manual-student option').filter(has_text='S1001').get_attribute('value')
+                    original_entry=movement_row.locator('.time-cell').first.inner_text()
+                    page.locator('#manual-student').select_option(manual_student)
+                    page.locator('#manual-status').select_option('LATE')
+                    page.locator('#manual-reason').fill('Professor confirmed a late arrival in browser test.')
+                    page.get_by_role('button',name='Save manual attendance',exact=True).click()
+                    expect(page.locator('#notice')).to_have_text('Manual attendance saved.')
+                    expect(movement_row.locator('.badge')).to_have_text('late')
+                    assert movement_row.locator('.time-cell').first.inner_text()==original_entry
+
                     movement_row.get_by_role("button", name="Record temporary exit", exact=True).click()
                     expect(movement_row).to_contain_text("Temporary exit")
-                    page.get_by_role("button", name="Class sessions", exact=True).click()
+                    professor_nav(page,'sessions')
                     row.get_by_role("button", name="Close session", exact=True).click()
                     expect(row).to_contain_text("completed")
                     row.get_by_role("button", name="Attendance", exact=True).click()
                     expect(movement_row).to_contain_text("Final exit")
                     movement_row.locator("summary").click()
                     expect(movement_row.locator(".movement-history li")).to_have_count(4)
-                    movement_row.get_by_role("button", name="Kim Min-jun", exact=True).click()
-                    expect(page.locator("#history-title")).to_have_text("Kim Min-jun")
+                    movement_row.get_by_role("button", name="Demo Student One", exact=True).click()
+                    expect(page.locator("#history-title")).to_have_text("Demo Student One")
                     expect(page.locator("#history-content")).to_contain_text("Final exit")
                     expect(page.locator("#history-content button[data-action='movement']")).to_have_count(0)
                     page.screenshot(path=str(ARTIFACTS / "student-history.png"), full_page=True)
@@ -154,7 +185,7 @@ def main():
                     page.set_viewport_size({"width":1440,"height":1000})
 
                     page.screenshot(path=str(ARTIFACTS / "movement-history.png"), full_page=True)
-                    page.get_by_role("button", name="Class sessions", exact=True).click()
+                    professor_nav(page,'sessions')
                     expect(row).to_contain_text("completed")
                     row.get_by_role("button", name="Attendance", exact=True).click()
                     expect(page.locator("#attendance-view")).to_be_visible()
@@ -162,6 +193,19 @@ def main():
                     expect(page.locator("#attendance-body tr")).to_have_count(1)
                     expect(page.locator("#attendance-body")).to_contain_text("absent")
                     expect(page.locator("#attendance-body")).to_contain_text("Inferred")
+                    manual_student=page.locator('#manual-student option').filter(has_text='S1003').get_attribute('value')
+                    page.locator('#manual-student').select_option(manual_student)
+                    page.locator('#manual-status').select_option('EXCUSED')
+                    page.locator('#manual-reason').fill('Professor approved an excused absence.')
+                    page.get_by_role('button',name='Save manual attendance',exact=True).click()
+                    expect(page.locator('#notice')).to_have_text('Manual attendance saved.')
+                    expect(page.locator('#attendance-body')).to_contain_text('excused')
+                    expect(page.locator('#attendance-body')).to_contain_text('Recorded')
+                    page.set_viewport_size({'width':390,'height':844})
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+                    page.screenshot(path=str(ARTIFACTS/'professor-manual-attendance.png'),full_page=False)
+                    page.set_viewport_size({'width':1440,'height':1000})
+
 
                     page.get_by_role("button", name="New session", exact=False).click()
                     page.locator("#session-date").fill("2099-06-04")
@@ -171,6 +215,66 @@ def main():
                     row.get_by_role("button", name="Cancel", exact=True).click()
                     expect(row).to_contain_text("cancelled")
 
+
+                    page.evaluate("async()=>{await api('/sessions',{method:'POST',body:{course_id:state.courseId,classroom_id:state.rooms[0].classroom_id,session_date:seoulDate(),start_time:'23:00',end_time:'23:30'}});await loadAll();}")
+                    professor_nav(page,'overview')
+                    today_row=page.locator('#professor-view tr').filter(has_text='23:00 - 23:30')
+                    today_row.get_by_role('button',name='Start meeting',exact=True).click()
+                    expect(today_row).to_contain_text('active')
+                    today_row.get_by_role('button',name='View attendance',exact=True).click()
+                    expect(page.locator('#attendance-view')).to_be_visible()
+                    professor_nav(page,'overview')
+                    today_row.get_by_role('button',name='Close meeting',exact=True).click()
+                    expect(today_row).to_contain_text('completed')
+                    professor_nav(page,'courses')
+                    expect(page.locator('#professor-view')).to_contain_text('Embedded Systems Lab')
+                    page.locator('#professor-view a[href^="#prof-course-"]').filter(has_text='Embedded Systems Lab').click()
+                    expect(page.locator('#professor-view')).to_contain_text('Course students')
+                    page.locator('#prof-course-search').fill('S1003')
+                    page.locator('#prof-course-roster').get_by_role('button',name='Demo Student Three',exact=True).click()
+                    expect(page.locator('#history-content')).to_contain_text('Embedded Systems Lab')
+                    page.get_by_role('button',name='Close student history',exact=True).click()
+                    student_page=browser.new_page()
+                    student_page.goto(address+'/corrections')
+                    student_page.locator('#correction-username').fill('S1003')
+                    student_page.locator('#correction-password').fill(password)
+                    student_page.get_by_role('button',name='Sign in',exact=True).click()
+                    meeting_option=student_page.locator('#new-correction option').filter(has_text='2099-06-03')
+                    student_page.locator('#new-correction select[name="session_id"]').select_option(meeting_option.get_attribute('value'))
+                    student_page.locator('#new-correction select[name="requested_status"]').select_option('PRESENT')
+                    student_page.locator('#new-correction textarea').fill('Present in classroom but device missed the signal.')
+                    student_page.get_by_role('button',name='Submit request',exact=True).click()
+                    expect(student_page.locator('#correction-list')).to_contain_text('Present in classroom but device missed the signal.')
+                    page.get_by_role('button',name='Refresh',exact=False).click()
+                    expect(page.locator('#objection-count')).not_to_have_text('0')
+                    professor_nav(page,'objections')
+                    request_row=page.locator('#prof-objections tr').filter(has_text='Present in classroom but device missed the signal.')
+                    request_row.get_by_role('button',name='Review objection',exact=True).click()
+                    page.locator('#prof-review-reason').fill('Verified classroom presence; attendance corrected.')
+                    page.get_by_role('button',name='Save review',exact=True).click()
+                    expect(page.locator('#professor-dialog')).not_to_be_visible()
+                    page.locator('#prof-objection-filter').select_option('APPROVED')
+                    expect(page.locator('#prof-objections')).to_contain_text('Verified classroom presence; attendance corrected.')
+                    student_page.get_by_role('button',name='Refresh',exact=True).click()
+                    expect(student_page.locator('#correction-list')).to_contain_text('APPROVED')
+                    student_page.close()
+                    professor_nav(page,'exports')
+                    page.locator('#prof-export-from').fill('2099-06-03')
+                    page.locator('#prof-export-to').fill('2099-06-03')
+                    with page.expect_download() as download:
+                        page.get_by_role('button',name='Download CSV',exact=True).click()
+                    assert download.value.suggested_filename=='course-attendance.csv'
+                    page.get_by_role('button',name='Preview / save PDF',exact=True).click()
+                    expect(page.locator('#prof-export-preview')).to_contain_text('Course attendance report')
+                    page.pdf(path=str(ARTIFACTS/'professor-course-report.pdf'))
+                    page.set_viewport_size({'width':390,'height':844})
+                    professor_nav(page,'courses')
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    page.screenshot(path=str(ARTIFACTS/'professor-courses-mobile.png'),full_page=False)
+                    professor_nav(page,'overview')
+                    page.screenshot(path=str(ARTIFACTS/'professor-today-mobile.png'),full_page=False)
+                    page.set_viewport_size({'width':1440,'height':1000})
+                    page.screenshot(path=str(ARTIFACTS/'professor-today-desktop.png'),full_page=False)
                     token = page.evaluate("state.token")
                     page.get_by_role("button", name="Sign out", exact=True).click()
                     expect(page.locator("#login-screen")).to_be_visible()
@@ -189,13 +293,14 @@ def main():
                     expect(page.locator("#loading")).to_be_hidden()
                     with open_database(copy, write=True) as connection:
                         connection.execute("DELETE FROM auth_sessions")
-                    page.get_by_role("button", name="Refresh", exact=False).click()
+                    # Live polling may detect revocation before a manual refresh.
+                    page.evaluate('state.token ? loadAll() : null')
                     expect(page.locator("#login-screen")).to_be_visible()
                     expect(page.locator("#login-error")).to_contain_text("login expired")
                     assert not errors, errors
                     print(json.dumps({"browser": "Microsoft Edge", "checks": [
                         "login errors", "student account blocked from professor workspace",
-                        "professor login", "dashboard data", "no tokens in browser storage",
+                        "professor login", "today overview and quick-start meeting", "course/student navigation", "draft-safe live attendance", "check-in window display", "integrated objection review", "professor CSV/PDF reports", "dashboard data", "no tokens in browser storage",
                         "mobile layout", "enrollment validation", "enroll/drop/reinstate",
                         "create session", "duplicate booking error", "start/close/cancel",
                         "attendance search", "logout revocation", "expired-session handling", "no JavaScript runtime errors"],

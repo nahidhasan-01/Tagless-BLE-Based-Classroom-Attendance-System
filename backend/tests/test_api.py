@@ -217,13 +217,15 @@ def test_enrollment_is_idempotent_and_student_access_follows_status(client, data
     headers = login_as(client, "S8")
     for _ in range(2):
         assert client.post("/api/courses/1/enrollments", json={"university_id": "S8"}).status_code == 200
+    # New enrollment applies to active meetings, not frozen completed rosters.
+    assert client.get("/api/sessions/1/attendance", headers=headers).status_code == 404
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM enrollments WHERE course_id = 1 AND student_id = 8").fetchone()[0] == 1
-    assert client.get("/api/sessions/1/attendance", headers=headers).status_code == 200
+    assert client.get("/api/sessions/2/attendance", headers=headers).status_code == 200
     assert client.patch("/api/courses/1/enrollments/8", json={"status": "DROPPED"}).status_code == 200
-    assert client.get("/api/sessions/1/attendance", headers=headers).status_code == 404
+    assert client.get("/api/sessions/2/attendance", headers=headers).status_code == 404
     assert client.patch("/api/courses/1/enrollments/8", json={"status": "ACTIVE"}).status_code == 200
-    assert client.get("/api/sessions/1/attendance", headers=headers).status_code == 200
+    assert client.get("/api/sessions/2/attendance", headers=headers).status_code == 200
     for university_id in ["unknown", "P1", "S4"]:
         assert client.post("/api/courses/1/enrollments", json={"university_id": university_id}).status_code == 404
 

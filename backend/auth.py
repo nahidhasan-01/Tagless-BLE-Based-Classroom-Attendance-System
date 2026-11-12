@@ -5,7 +5,7 @@ import threading
 import time
 from collections import deque
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
@@ -119,7 +119,7 @@ class AuthService:
                                (token_hash(token), user["user_id"], now, now + SESSION_SECONDS))
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_SECONDS}
 
-    def current_user(self, token: str = Depends(oauth2)):
+    def current_user(self, request: Request, token: str = Depends(oauth2)):
         if len(token) != 43:
             raise unauthorized()
         with open_database(self.path) as connection:
@@ -130,6 +130,10 @@ class AuthService:
             """, (token_hash(token), int(time.time()))).fetchone()
         if not user:
             raise unauthorized()
+        with open_database(self.path) as c:
+            required=c.execute('SELECT must_change_password FROM account_security WHERE user_id=?',(user['user_id'],)).fetchone()
+        if required and required[0] and request.url.path not in ('/api/auth/me','/api/auth/security','/api/auth/change-password','/api/auth/logout'):
+            raise HTTPException(403,'Change your password before accessing your account.')
         return dict(user)
 
     def logout(self, user):
@@ -138,6 +142,8 @@ class AuthService:
 
     def change_password(self, user, old_password, new_password, client):
         self.limiter.check(client)
+        if old_password == new_password:
+            raise HTTPException(400, 'Choose a different new password.')
         with open_database(self.path) as connection:
             current = connection.execute("SELECT password_hash FROM users WHERE user_id = ?", (user["user_id"],)).fetchone()
         if not current or not verify_password(old_password, current["password_hash"]):
@@ -152,3 +158,4 @@ class AuthService:
             if result.rowcount != 1:
                 raise unauthorized()
             connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user["user_id"],))
+            connection.execute("DELETE FROM account_security WHERE user_id=?", (user["user_id"],))

@@ -1,6 +1,6 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
-const state = { token: null, user: null, courses: [], rooms: [], sessions: [], roster: [], report: null, summary: null, courseId: null, sessionId: null, view: "attendance", busy: false, version: 0 };
+const state = { token: null, user: null, courses: [], rooms: [], sessions: [], roster: [], report: null, summary: null, courseId: null, sessionId: null, view: "overview", busy: false, version: 0 };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const initials = name => String(name || "?").split(/\s+/).slice(0,2).map(word => word[0]).join("").toUpperCase();
 const human = value => String(value || "").toLowerCase().replaceAll("_", " ");
@@ -25,6 +25,7 @@ function loginError(message) {
   $("#login-error").hidden = !message;
 }
 function signedOut(message="") {
+  if($("#required-password-dialog")?.open)$("#required-password-dialog").close();
   state.version++;
   historyRequest++;
   $("#history-content").replaceChildren();
@@ -32,8 +33,10 @@ function signedOut(message="") {
   state.user = null;
   state.courses = []; state.sessions = []; state.rooms = []; state.roster = [];
   state.report = null; state.summary = null; state.courseId = null; state.sessionId = null;
-  state.busy = false;
+  state.busy = false;state.view="overview";
+  if(typeof clearProfessor==='function')clearProfessor();
   document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+  if(typeof clearManualAttendance==="function")clearManualAttendance();
   $("#workspace").hidden = true;
   $("#login-screen").hidden = false;
   $("#password").value = "";
@@ -64,6 +67,7 @@ async function api(path, options={}) {
 }
 function busy(value) {
   state.busy = value;
+  if(typeof manualBusy==="function")manualBusy(value);
   document.querySelectorAll("#workspace button:not(#logout), #workspace select").forEach(item => item.disabled = value);
   if (!value) {
     $("#new-session").disabled = !course();
@@ -73,7 +77,12 @@ function busy(value) {
   }
 }
 function showView(view) {
+  if(view!==state.view)notice('');
   state.view = view;
+  $('.course-toolbar').hidden=['overview','courses','objections','exports'].includes(view);
+  if(typeof professorNav==='function')professorNav(view);
+  if(typeof professorViews!=='undefined' && professorViews.includes(view)){showProfessorView(view);return;}
+  if($('#professor-view'))$('#professor-view').hidden=true;
   const copy = {
     attendance: ["Attendance","YOUR CLASS, AT A GLANCE","Choose a class meeting to see who was there."],
     students: ["Students","THE PEOPLE IN YOUR CLASS","Keep your course roster up to date."],
@@ -102,6 +111,7 @@ function movementCell(row, session, allowActions = true) {
   return html;
 }
 function renderAttendance() {
+  if(typeof renderManualAttendance==="function")renderManualAttendance();
   const report = state.report, summary = state.summary;
   for (const key of ["total","present","late","absent"]) $("#stat-" + key).textContent = summary ? summary[key === "total" ? "total_students" : key] : "—";
   $("#attendance-context").textContent = report ? formatDate(report.session.session_date) + " · " + human(report.session.status) : "No class meeting selected";
@@ -116,7 +126,7 @@ function renderAttendance() {
       '</td><td>' + movementCell(row, report.session) + '</td><td><span class="record-label">' + (row.inferred ? "Inferred" : "Recorded") + "</span></td></tr>").join("");
   const pending = summary?.pending || 0;
   $("#report-note").textContent = pending ? pending + " student" + (pending === 1 ? " is" : "s are") + " pending. Absence is inferred only after completion." :
-    "Inferred results come from the current roster, not a saved attendance event.";
+    "Inferred results use the saved session roster when available, otherwise the current roster.";
   $("#attendance-footer").textContent = report ? "Showing " + rows.length + " of " + report.data.length + " students" : "No session data";
 }
 function renderRoster() {
@@ -151,15 +161,19 @@ function render() {
   $("#session-select").innerHTML = meetings().length ? meetings().map(row => '<option value="' + row.session_id + '">' + esc(formatDate(row.session_date) + " · " + row.start_time.slice(0,5)) + "</option>").join("") : '<option value="">No sessions</option>';
   if (state.sessionId) $("#session-select").value = state.sessionId;
   renderAttendance(); renderRoster(); renderSessions();
+  if(typeof renderCheckin==='function')renderCheckin();
 }
 async function loadAll() {
   const version = ++state.version;
   busy(true); $("#loading").hidden = false; showView(state.view);
   state.roster = []; state.report = null; state.summary = null;
   try {
-    const [courses, rooms, sessions] = await Promise.all([api("/courses"), api("/classrooms"), api("/sessions")]);
+    const [courses, rooms, sessions, objections, catalog] = await Promise.all([api("/courses"), api("/classrooms"), api("/sessions"),api("/correction-requests"),api("/professor/courses")]);
     if (version !== state.version) return false;
+    state.objections=objections.data;state.catalog=catalog.data;
+    if(typeof updateProfessorBadges==='function')updateProfessorBadges();
     state.courses = courses.data; state.rooms = rooms.data; state.sessions = sessions.data;
+    if(typeof applyProfessorHash==='function')applyProfessorHash();
     if (!course()) state.courseId = state.courses[0]?.course_id || null;
     if (!meetings().some(row => row.session_id === state.sessionId)) state.sessionId = meetings()[0]?.session_id || null;
     if (state.courseId) {
@@ -192,6 +206,8 @@ $("#login-form").addEventListener("submit", async event => {
       return;
     }
     state.user = resultUser.data;
+    if(await checkRequiredPassword())return;
+    $("#admin-link").hidden = state.user.role !== "ADMIN";
     $("#profile-name").textContent = state.user.full_name;
     $("#profile-role").textContent = human(state.user.role);
     $("#avatar").textContent = initials(state.user.full_name);
@@ -262,7 +278,7 @@ $("#workspace").addEventListener("click", async event => {
     busy(true); notice("");
     try {
       await api("/sessions/" + state.sessionId + "/students/" + id + "/movements", {method:"POST",body:{action:status,request_id:crypto.randomUUID()}});
-      if (await loadAll()) notice("Movement recorded. BLE automation is not connected yet.");
+      if (await loadAll()) notice("Movement recorded.");
     } catch (error) { if (state.token) { notice(error.message,true); busy(false); } }
     return;
   }
@@ -294,13 +310,15 @@ async function openStudentHistory(id) {
     if (request !== historyRequest || version !== state.version || !dialog.open || !state.token) return;
     $("#history-title").textContent = result.student.full_name;
     $("#history-subtitle").textContent = "Student ID: " + result.student.university_id + " | " + result.scope;
+    result.data=result.data.filter(row=>row.session.course_id===state.courseId);
+    $('#history-subtitle').textContent='Student ID: '+result.student.university_id+' | '+(course()?.course_name||'Selected course');
     const completed = result.data.filter(row => row.session.status === "COMPLETED");
     const count = status => completed.filter(row => row.status === status).length;
     const summary = '<div class="history-summary">' + completed.length + ' completed sessions | Present: ' + count("PRESENT") + ' | Late: ' + count("LATE") + ' | Absent: ' + count("ABSENT") + ' | Left early: ' + count("LEFT_EARLY") + ' | Excused: ' + count("EXCUSED") + '</div>';
-    const note = '<p class="muted small">Inferred results use the current course roster. They are not saved attendance records. Scheduled and cancelled sessions are excluded from the summary.</p>';
+    const note = '<p class="muted small">Inferred results use the saved session roster when available, otherwise the current course roster. They are not saved attendance records. Scheduled and cancelled sessions are excluded from the summary.</p>';
     content.innerHTML = summary + note + (!result.data.length ? '<p>No attendance history is available for this student in your courses.</p>' :
-      '<div class="table-scroll"><table><thead><tr><th>Date / course</th><th>Session</th><th>Attendance</th><th>First entry</th><th>Final exit</th><th>Movements</th><th>Record</th></tr></thead><tbody>' + result.data.map(row =>
-        '<tr><td><strong>' + esc(formatDate(row.session.session_date)) + '</strong><br>' + esc(row.session.course_name) + '<br><small>' + esc(row.session.start_time + " - " + row.session.end_time) + '</small></td><td>' + badge(row.session.status) + '</td><td>' + badge(row.status) + '</td><td>' + esc(timeValue(row.entry_time)) + '</td><td>' + esc(timeValue(row.final_exit_time)) + '</td><td>' + movementCell(row, row.session, false) + '</td><td>' + (row.inferred ? "Inferred" : "Recorded") + '</td></tr>'
+      '<div class="table-scroll"><table><thead><tr><th>Date / course</th><th>Session</th><th>Attendance</th><th>First entry</th><th>Final exit</th><th>Movements</th><th>Record</th><th>Decision / reason</th></tr></thead><tbody>' + result.data.map(row =>
+        '<tr><td><strong>' + esc(formatDate(row.session.session_date)) + '</strong><br>' + esc(row.session.course_name) + '<br><small>' + esc(row.session.start_time + " - " + row.session.end_time) + '</small></td><td>' + badge(row.session.status) + '</td><td>' + badge(row.status) + '</td><td>' + esc(timeValue(row.entry_time)) + '</td><td>' + esc(timeValue(row.final_exit_time)) + '</td><td>' + movementCell(row, row.session, false) + '</td><td>' + (row.inferred ? "Inferred" : "Recorded") + '</td><td>' + esc(row.decision?row.decision.reason+' / '+row.decision.recorded_by:'No reason recorded') + '</td></tr>'
       ).join('') + '</tbody></table></div>');
   } catch (error) {
     if (request === historyRequest && dialog.open && state.token) content.textContent = error.message;

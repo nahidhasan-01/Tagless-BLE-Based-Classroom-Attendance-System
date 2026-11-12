@@ -1,109 +1,106 @@
 # Tagless BLE-Based Classroom Attendance System
 
-A classroom attendance prototype with a Python FastAPI backend, professor web dashboard, and native Kotlin Android student app. Students use their phones rather than separate attendance tags.
+A local classroom attendance prototype with a **FastAPI/SQLite backend**, three web panels, and a native Kotlin Android student app.
 
-**Current status:** login, enrollment, session management, manual attendance movements, and student history work. **ESP32 firmware, Android BLE scanning, and automatic attendance submission are planned, not implemented.**
+## Current implementation
 
-## Features
+- **Admin:** accounts, professor assignments, courses, classrooms, beacon registration, enrollment, semesters, account security, audit history, bulk CSV import, and reports.
+- **Professor:** today's meetings, course/student details, manual attendance, classroom movements, live attendance refresh, objection reviews, and CSV/print-to-PDF reports.
+- **Student:** enrolled courses and professors, personal attendance and movement history, attendance summaries, objections and professor responses, personal CSV/PDF reports, and password changes.
+- **Attendance:** ESP32 detection API, active-session checks, enforced attendance windows, late classification, manual-record precedence, and historical roster preservation.
+- **Android:** student login, courses, class sessions and personal attendance. Phone BLE scanning and ESP32 firmware are **not included**; signal filtering and real-classroom hardware verification remain unfinished.
 
-- Argon2 password hashing, expiring bearer sessions, logout and password reset.
-- Professor permissions scoped to their own courses; students see their own attendance.
-- Course enrollment and scheduled, active, completed or cancelled class sessions.
-- First entry, temporary exit, re-entry, and final exit history.
-- Clickable student names with attendance history across the professor's courses.
-- Android student login, courses, sessions, and personal attendance.
-- Fictional 45-student demo database generated locally; no real student database is published.
+No live database, passwords, session tokens, private `.env`, student exports, signing keys, backups or generated builds are published. A fictional demo database is generated locally.
 
-Closing a session finalizes the last unreversed temporary exit at its recorded departure time. It does not invent missing exit times. Missing attendance is inferred from the current roster and labeled accordingly; historical enrollment snapshots are not implemented.
+## Quick start on Windows
 
-## Architecture
-
-```mermaid
-flowchart LR
-    ESP[ESP32 BLE beacon - planned] -. advertisements .-> Android[Android student app]
-    Android --> API[Python FastAPI API]
-    Web[Professor web dashboard] --> API
-    API --> DB[(SQLite)]
-```
-
-BLE signals are not yet used by the app or backend. Current movement recording is manual and professor-controlled.
-
-## Run locally on Windows
-
-Use Python 3.14 (the tested version). From the repository folder in PowerShell:
+Python **3.14** is the tested version. From a fresh clone:
 
 ```powershell
 python -m venv backend/.venv
 & .\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 & .\backend\.venv\Scripts\python.exe backend/init_demo.py
 Copy-Item backend/.env.example backend/.env
-& .\backend\.venv\Scripts\python.exe backend/set_password.py --id P001
+& .\backend\.venv\Scripts\python.exe backend/create_admin.py
+& .\backend\.venv\Scripts\python.exe backend/set_password.py --id P002
+& .\backend\.venv\Scripts\python.exe backend/set_password.py --id S1003
 & ".\Start Backend.cmd"
 ```
 
-The initializer refuses to overwrite an existing database. Choose a password of 12-128 characters; input is hidden. There is no default password.
+Set your own passwords when prompted; there are **no default credentials**. The demo initializer refuses to overwrite an existing database. `create_admin.py` creates a separate first administrator; it does not promote a student or professor.
 
-- Professor dashboard: <http://127.0.0.1:3000/>
-- API documentation: <http://127.0.0.1:3000/docs>
-- Health check: <http://127.0.0.1:3000/api/health>
-- Professor demo ID: `P001`
-- Student demo IDs: `S1001` through `S1045`
+| Panel | Local URL | Account |
+| --- | --- | --- |
+| Admin | http://127.0.0.1:3000/admin | ID chosen during first-admin setup |
+| Professor | http://127.0.0.1:3000/ | P001-P005 after setting a password |
+| Student | http://127.0.0.1:3000/student | S1001-S1045 after setting a password |
+| API docs | http://127.0.0.1:3000/docs | Public documentation; data endpoints require login |
+| Health | http://127.0.0.1:3000/api/health | Public status |
 
-Set a student's password with `backend/set_password.py --id S1003` using the virtual-environment Python before Android login. The website is for professors; students use the Android app.
+Keep the backend process running while using the panels. Closing it or restarting Windows stops this local server; it is not installed as a Windows service. A page reload requires signing in again because tokens stay in page memory. Admin password resets/imports require a new password on first sign-in.
 
-On macOS/Linux, use `backend/.venv/bin/python` and run `backend/main.py` directly instead of the Windows launchers. Schedule and manual movement times currently depend on the server's local timezone; the dashboard schedule guidance assumes Asia/Seoul. Use that timezone for this prototype.
+On Linux/macOS, use `backend/.venv/bin/python`, run `backend/main.py` directly, and use the same initialization scripts. Manual movement timestamps currently follow the server timezone, so configure the host for Asia/Seoul; automatic attendance-window calculations explicitly use UTC+9.
 
-## Android app
+## Demo data
 
-Open `student-android` in Android Studio, install Android SDK platform 36 and build tools 35.0.0, and use Gradle 8.13 with JDK 21. The project uses Android Gradle Plugin 8.13.2 and Kotlin 2.2.21. Minimum phone version: Android 8.0 (API 26).
+`backend/init_demo.py` creates 45 fictional students, five fictional professors, eight courses, seven classrooms, one beacon and one completed meeting. All students are enrolled in all demo courses. It creates no passwords, admin accounts or active login sessions. Use `--path <new-file>` to initialize a different location; set `DATABASE_PATH` to that file when running the backend or browser checks.
 
-Alternatively, `student-android/setup_tools.py` downloads checksum-verified Windows JDK, Gradle and Android command-line tools into `.android-tools`. Install the SDK packages and accept their licenses, then create `student-android/local.properties` with your SDK path. Example (escape the Windows drive colon):
+| Professor | Demo assignments |
+| --- | --- |
+| P001 | Embedded Systems Lab, Operating Systems, Introduction to AI |
+| P002 | Java Programming, Software Engineering |
+| P003 | Database Systems |
+| P004 | Data Structures |
+| P005 | Computer Networks |
 
-```properties
-sdk.dir=C\:/path/to/project/.android-tools/sdk
-```
+## Attendance rules
 
-Run `Build Android App.cmd` with project-local tools, or run `./gradlew testDebugUnitTest lintDebug assembleDebug` inside `student-android` with your configured JDK/SDK. The wrapper pins Gradle 8.13 and verifies its distribution checksum. The build creates `student-android/app/build/outputs/apk/debug/app-debug.apk`.
+1. The professor manually starts the meeting.
+2. BLE packets must identify an active registered beacon and enrolled student.
+3. The server must be inside the stored attendance window. New defaults for a 10:00 meeting are **09:50-10:20** in Asia/Seoul.
+4. Initial arrivals strictly after the late threshold (default 10:10) are LATE. Exact window boundary instants are included.
+5. Outside-window packets are logged as rejected when their IDs are resolved; they do not change attendance. Manual decisions and movement/final-exit records take precedence.
+6. The professor manually closes the meeting. The system does not invent missing entry/exit times. Missing attendance is inferred and labeled.
 
-For a USB-connected Android phone:
+Saved rosters keep completed-meeting reports stable across later enrollment changes. Legacy rosters captured after the fact are a baseline, not proof of original historical membership. Students can object to completed-meeting attendance; their assigned professor or an admin approves/rejects the request with a recorded reason. Archived semesters are read-only until restored.
 
-1. Enable USB debugging and authorize your computer.
-2. Keep the Python backend running.
-3. Run `Install Student App.cmd` (requires the project-local Android platform tools).
-4. Open **Classroom Student** and use server address `http://127.0.0.1:3000`.
-5. Sign in with a demo student ID and the password you set.
+The detection endpoint currently trusts the local network and does not authenticate devices. Production deployment still requires device authentication, HTTPS, appropriate shared rate limits and deployment hardening.
 
-`Connect Android Phone.cmd` re-establishes port forwarding after reconnecting the cable. With an external SDK, use `adb reverse tcp:3000 tcp:3000` and `adb install -r <APK path>` instead.
-
-Remote servers require HTTPS. The backend currently binds to loopback; this repository is a local prototype, not a production deployment configuration. Tokens remain in app/browser memory, and process exit or page reload requires login again.
-
-## Tests
+## Tests and verification
 
 ```powershell
 & .\backend\.venv\Scripts\python.exe -m pytest backend/tests -q
 & .\backend\.venv\Scripts\python.exe backend/check_db.py
 ```
 
-Optional Windows browser checks require Microsoft Edge and `backend/requirements-ui.txt`. Run `backend/check_frontend.py` after creating the demo database. Tests use a temporary database copy. GitHub Actions runs backend tests on Python 3.14.
+Browser checks require Windows, Microsoft Edge and Playwright:
 
-## Project layout
+```powershell
+& .\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-ui.txt
+& .\backend\.venv\Scripts\python.exe backend/check_frontend.py
+& .\backend\.venv\Scripts\python.exe backend/check_admin_frontend.py
+& .\backend\.venv\Scripts\python.exe backend/check_student_frontend.py
+```
 
-| Folder | Purpose |
+Initialize the fictional demo database before browser checks. Browser tests use temporary database copies, set temporary passwords and save screenshots/PDFs under the ignored `backend/test-artifacts/` directory. They never modify the source demo database. GitHub Actions runs backend tests plus demo initialization and database integrity checks.
+
+## Android
+
+See [student-android/README.md](student-android/README.md). The project uses Android Gradle Plugin 8.13.2, Kotlin 2.2.21, Gradle 8.13, JDK 21, compile/target API 36 and Android 8.0+ (API 26). The retained Gradle wrapper pins and verifies the distribution. Use Android Studio or the documented local setup helper. Generated APKs, SDKs, Gradle caches and machine-specific `local.properties` stay out of Git.
+
+The Android prototype does not implement the new web objection/password-reset interfaces. Students can use the student web panel to complete required password changes and submit objections. Do not treat an existing APK as evidence of real-device BLE validation.
+
+## Source layout
+
+| Path | Purpose |
 | --- | --- |
-| `backend/` | API, authentication, attendance rules and tests |
-| `frontend/` | HTML/CSS/JavaScript professor dashboard |
-| `student-android/` | Kotlin Android student application |
-| `database/schema.sql` | Database structure only |
-| `backend/init_demo.py` | Fictional demo data generator |
+| `backend/` | API, permissions, authentication, attendance, migrations and tests |
+| `frontend/` | Admin, professor and student panels |
+| `student-android/` | Android student prototype and Gradle wrapper |
+| `database/schema.sql` | Current database structure, with no records |
+| `backend/init_demo.py` | Fictional, reproducible demo initializer |
+| `docs/` | Current project status and historical progress report |
+| `.github/workflows/` | Backend continuous integration |
+| Root `*.cmd` files | Windows launch/build/setup helpers |
 
-The live database, backups, account credentials, tokens, `.env`, signing keys, downloaded tools, screenshots and build outputs are excluded from source control. Published sample identifiers and names are fictional.
-
-## Next stages
-
-1. ESP32 classroom beacon firmware and registration.
-2. Android BLE scanning and authenticated detection submission.
-3. Signal filtering, uncertain-connection state and reliable movement detection.
-4. Real-device tests for temporary exits, re-entry, early departure and disconnection.
-5. Time-inside calculations, correction audit UI and report export.
-
-No software license has been selected yet; no additional reuse permissions are granted by this repository.
+The October 2026 progress report and its generator are historical artifacts; use [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) for the current state. Downloaded tools, old source ZIPs, private backups and runtime database files remain local. No software license has been selected; no additional reuse license is granted.

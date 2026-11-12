@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Classroom — Professor dashboard</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="/assets/styles.css">
-<script src="/assets/app.js" defer></script></head>
+<script src="/assets/app.js?v=20261109-professor-10" defer></script><script src="/assets/password-change.js?v=20261109-professor-10" defer></script><script src="/assets/manual-attendance.js?v=20261109-professor-10" defer></script><link rel="stylesheet" href="/assets/admin-polish.css?v=20261109-professor-10"><link rel="stylesheet" href="/assets/professor.css?v=20261109-professor-10"><script src="/assets/professor.js?v=20261109-professor-10" defer></script><script src="/assets/professor-design.js?v=20261109-professor-10" defer></script></head>
 <body>
 <section id="login-screen" class="login-layout">
   <div class="login-story"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">C</span>Classroom<span class="brand-dot">.</span></a>
@@ -14,21 +14,24 @@
     <div class="story-footer">CLASSROOM ATTENDANCE <span>PROFESSOR WORKSPACE</span></div>
   </div>
   <main class="login-panel"><div class="login-box"><span class="eyebrow">WELCOME BACK</span><h2>Your classroom starts here.</h2><p class="muted">Sign in to your professor account to continue.</p>
-    <form id="login-form"><label for="username">University ID</label><input id="username" name="username" autocomplete="username" required maxlength="64" placeholder="e.g. P001">
+    <form id="login-form"><label for="username">University ID</label><input id="username" name="username" autocomplete="username" required maxlength="64" placeholder="e.g. P002">
     <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128" placeholder="Enter your password">
     <p id="login-error" class="error-text" role="alert" hidden></p>
     <button class="button primary login-button" type="submit">Sign in <span aria-hidden="true">→</span></button></form>
-    <details class="setup-help"><summary>Signing in for the first time?</summary><p>Open <strong>Set Password.cmd</strong> in your Software Engineering folder and set a password for your professor account. The sample professor ID is <strong>P001</strong>.</p><p>Student accounts use the separate student APIs; this workspace is for professors and administrators.</p></details>
-    <p class="login-foot">Your account determines which courses you can access.</p>
+    <details class="setup-help"><summary>Signing in for the first time?</summary><p>Open <strong>Set Password.cmd</strong> in your Software Engineering folder and set a password for your professor account. The sample professor ID is <strong>P001</strong>.</p><p>Student accounts use the Student panel; this workspace is for professors and administrators.</p></details>
+    <p><a href="/admin">Administrator sign in ?</a></p>
+    <p><a href="/student">Student sign in</a></p><p><a href="/corrections">Attendance corrections</a></p><p class="login-foot">Your account determines which courses you can access.</p>
   </div></main>
 </section>
 
 <div id="workspace" class="workspace" hidden>
   <aside class="sidebar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">C</span>Classroom<span class="brand-dot">.</span></a>
-    <span class="nav-label">WORKSPACE</span><nav aria-label="Main navigation">
-      <button class="nav-item selected" data-view="attendance" aria-current="page"><span aria-hidden="true">▦</span>Attendance</button>
-      <button class="nav-item" data-view="students"><span aria-hidden="true">♧</span>Students</button>
-      <button class="nav-item" data-view="sessions"><span aria-hidden="true">▤</span>Class sessions</button>
+    <span class="nav-label">WORKSPACE</span><nav id="professor-navigation" aria-label="Main navigation">
+      <details class="navigation-section" open><summary>Teaching</summary><div class="navigation-items">
+      <button class="nav-item" data-view="overview">Today</button><button class="nav-item" data-view="courses">My courses</button><button class="nav-item" data-view="sessions">Class sessions</button></div></details>
+      <details class="navigation-section"><summary>Attendance</summary><div class="navigation-items"><button class="nav-item" data-view="attendance">Live attendance</button><button class="nav-item" data-view="students">Students</button><button class="nav-item" data-view="objections">Objections <span id="objection-count" class="count">0</span></button></div></details>
+      <details class="navigation-section"><summary>Reports</summary><div class="navigation-items"><button class="nav-item" data-view="exports">Course reports</button></div></details>
+      <a id="admin-link" class="nav-item" href="/admin" hidden>Administration</a>
     </nav>
     <div class="sidebar-note"><span class="live-dot"></span>Connected to your classroom<p>Attendance records are provided by your course database.</p></div>
     <div class="profile"><span class="avatar" id="avatar">P</span><div><strong id="profile-name"></strong><span id="profile-role"></span></div><button id="logout" class="icon-button" title="Sign out" aria-label="Sign out">↗</button></div>
@@ -39,13 +42,25 @@
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
     <section class="course-toolbar" aria-label="Course selection"><div class="course-symbol" aria-hidden="true">SE</div><div class="course-choice"><label for="course-select">YOUR COURSE</label><select id="course-select" aria-label="Course"></select></div><span class="course-meta" id="course-meta"></span></section>
     <div id="loading" class="loading-state" role="status" hidden>Loading your classroom…</div>
+    <section id="professor-view" hidden></section>
     <section id="attendance-view" aria-labelledby="attendance-heading">
       <div class="section-heading"><div><h2 id="attendance-heading">Attendance overview</h2><p class="muted small" id="attendance-context"></p></div><div class="session-choice"><label for="session-select">Class meeting</label><select id="session-select"></select></div></div>
+      <section class="checkin-panel" aria-labelledby="checkin-title"><div><h2 id="checkin-title">Attendance check-in window</h2><p id="checkin-window" class="muted">Choose a meeting to see its attendance window.</p><p id="checkin-state" role="status"></p></div><div class="live-controls"><label><input id="live-enabled" type="checkbox" checked> Live updates every 10 seconds</label><span id="live-status" class="muted small" role="status">Waiting for a meeting</span></div></section>
       <div class="stats-grid"><article class="stat-card"><span>Students in this session</span><strong id="stat-total">—</strong><small>Session roster</small></article><article class="stat-card"><span>Present</span><strong id="stat-present">—</strong><small><i class="dot green"></i>On time</small></article><article class="stat-card"><span>Late</span><strong id="stat-late">—</strong><small><i class="dot amber"></i>Arrived after the threshold</small></article><article class="stat-card"><span>Absent</span><strong id="stat-absent">—</strong><small><i class="dot rose"></i>Recorded or inferred</small></article></div>
+      <section class="panel manual-attendance-panel" aria-labelledby="manual-attendance-heading">
+        <div class="panel-heading"><div><h2 id="manual-attendance-heading">Manual attendance</h2><p class="muted small">Mark a student manually or correct an existing record. A reason is required.</p></div></div>
+        <form id="manual-attendance-form"><fieldset id="manual-attendance-fields" disabled><div class="form-grid">
+          <div><label for="manual-student">Student</label><select id="manual-student" required><option value="">Choose a student</option></select></div>
+          <div><label for="manual-status">Attendance status</label><select id="manual-status" required><option value="PRESENT">Present</option><option value="LATE">Late</option><option value="ABSENT">Absent</option><option value="LEFT_EARLY">Left early</option><option value="EXCUSED">Excused</option></select></div>
+        </div><label for="manual-reason">Reason</label><textarea id="manual-reason" minlength="3" maxlength="1000" required placeholder="For example: Student was present; device did not report."></textarea>
+        <p class="muted small">This saves an attendance decision. Entry and exit times stay as recorded; use movement controls to record entry or exit.</p>
+        <button class="button primary" type="submit">Save manual attendance</button></fieldset>
+        <p id="manual-attendance-message" class="muted small" role="status" aria-live="polite">Choose an active or completed class meeting to record attendance.</p></form>
+      </section>
       <section class="panel"><div class="panel-heading"><div><h2>Student attendance <span id="attendance-count" class="count"></span></h2><p class="muted small" id="report-note">Entry and exit times appear when recorded.</p></div><label class="search-box"><span aria-hidden="true">⌕</span><input id="attendance-search" type="search" aria-label="Search attendance" placeholder="Search name or student ID"></label></div>
       <div class="table-scroll"><table><thead><tr><th>Student</th><th>Student ID</th><th>Status</th><th>First entry</th><th>Final exit</th><th>Movement history</th><th>Record</th></tr></thead><tbody id="attendance-body"></tbody></table></div>
       <div class="panel-footer"><span id="attendance-footer"></span><span>Times shown as recorded</span></div></section>
-      <p class="feature-note"><span aria-hidden="true">ⓘ</span> Automatic BLE attendance is not connected yet. Missing times are not estimates of when a student entered or left.</p>
+      <p class="feature-note"><span aria-hidden="true">ⓘ</span> BLE check-in requires an active meeting and an open attendance window. Manual attendance remains available to resolve issues. Missing times are not estimates.</p>
     </section>
     <section id="students-view" hidden><div class="section-heading"><div><h2>Course roster</h2><p class="muted small">Manage enrollment for the selected course.</p></div><button id="enroll-student" class="button primary">＋ Enroll student</button></div>
       <section class="panel"><div class="panel-heading"><h2>Enrolled students <span id="roster-count" class="count"></span></h2><label class="search-box"><span aria-hidden="true">⌕</span><input id="roster-search" type="search" aria-label="Search roster" placeholder="Search name or student ID"></label></div>
@@ -62,9 +77,9 @@
 
 <dialog id="session-dialog"><form id="session-form"><div class="dialog-heading"><div><span class="eyebrow">PLAN YOUR NEXT CLASS</span><h2>Create a session</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close dialog">×</button></div><p class="muted small" id="session-course-name"></p>
   <div class="form-grid"><div><label for="session-date">Date</label><input id="session-date" type="date" name="session_date" required></div><div><label for="classroom">Classroom</label><select id="classroom" name="classroom_id" required></select></div><div><label for="start-time">Start time</label><input id="start-time" type="time" name="start_time" value="10:00" required></div><div><label for="end-time">End time</label><input id="end-time" type="time" name="end_time" value="11:30" required></div></div>
-  <details class="advanced"><summary>Attendance settings</summary><div class="form-grid"><div><label for="late-minutes">Late after (minutes)</label><input id="late-minutes" name="late_after_minutes" type="number" value="10" min="0" max="1440" required></div><div><label for="window-before">Window before (minutes)</label><input id="window-before" name="attendance_window_before_minutes" type="number" value="15" min="0" max="240" required></div><div><label for="window-after">Window after (minutes)</label><input id="window-after" name="attendance_window_after_minutes" type="number" value="30" min="0" max="240" required></div></div><p class="muted small">Saved for the upcoming BLE attendance stage.</p></details>
+  <details class="advanced"><summary>Attendance settings</summary><div class="form-grid"><div><label for="late-minutes">Late after (minutes)</label><input id="late-minutes" name="late_after_minutes" type="number" value="10" min="0" max="1440" required></div><div><label for="window-before">Window before (minutes)</label><input id="window-before" name="attendance_window_before_minutes" type="number" value="10" min="0" max="240" required></div><div><label for="window-after">Window after (minutes)</label><input id="window-after" name="attendance_window_after_minutes" type="number" value="20" min="0" max="240" required></div></div><p class="muted small">BLE check-in is accepted only inside this window while the session is active. Times use Asia/Seoul.</p></details>
   <p class="muted small">Schedule times use Asia/Seoul local time. Sessions must end on the same day.</p><p class="error-text form-error" role="alert" hidden></p><div class="dialog-footer"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Create session</button></div>
 </form></dialog>
 <dialog id="enroll-dialog"><form id="enroll-form"><div class="dialog-heading"><div><span class="eyebrow">BUILD YOUR CLASS ROSTER</span><h2>Enroll a student</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close dialog">×</button></div><p class="muted" id="enroll-course-name"></p><label for="student-id">University student ID</label><input id="student-id" name="university_id" required maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="e.g. S1003"><p class="muted small">The student must already have an account. Their existing password and attendance records are preserved.</p><p class="error-text form-error" role="alert" hidden></p><div class="dialog-footer"><button type="button" class="button secondary close-dialog">Cancel</button><button class="button primary" type="submit">Enroll student</button></div></form></dialog>
 <dialog id="student-history-dialog" aria-labelledby="history-title"><div class="dialog-heading"><div><span class="eyebrow">STUDENT ATTENDANCE HISTORY</span><h2 id="history-title">Student attendance history</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close student history">&#215;</button></div><p id="history-subtitle" class="muted small"></p><div id="history-content" role="status" aria-live="polite"></div></dialog>
-</body></html>
+<dialog id="professor-dialog"><div class="dialog-heading"><h2 id="professor-dialog-title"></h2><button id="professor-dialog-close" class="icon-button" aria-label="Close details">&times;</button></div><div id="professor-dialog-content"></div></dialog></body></html>

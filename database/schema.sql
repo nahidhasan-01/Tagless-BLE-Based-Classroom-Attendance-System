@@ -1,5 +1,17 @@
--- Schema only; no personal data, passwords or tokens.
+-- Database schema only. No account, credential or attendance records.
 PRAGMA foreign_keys=ON;
+
+CREATE TABLE academic_terms(term_id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+            academic_year INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, UNIQUE(name,academic_year));
+
+CREATE TABLE account_security(user_id INTEGER PRIMARY KEY REFERENCES users(user_id),
+            must_change_password INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE admin_audit (
+            audit_id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL REFERENCES users(user_id),
+            action TEXT NOT NULL, resource TEXT NOT NULL, resource_id INTEGER NOT NULL,
+            changes TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
 CREATE TABLE attendance (
   attendance_id INTEGER PRIMARY KEY AUTOINCREMENT,
   student_id INTEGER NOT NULL,
@@ -18,6 +30,13 @@ CREATE TABLE attendance (
   FOREIGN KEY(first_detection_id) REFERENCES detection_logs(detection_id),
   FOREIGN KEY(last_detection_id) REFERENCES detection_logs(detection_id)
 );
+
+CREATE TABLE attendance_decisions(
+          decision_id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES users(user_id),
+          session_id INTEGER NOT NULL REFERENCES class_sessions(session_id),
+          actor_id INTEGER NOT NULL REFERENCES users(user_id), actor_role TEXT NOT NULL,
+          status TEXT NOT NULL, suspected_cheating INTEGER NOT NULL CHECK(suspected_cheating IN (0,1)),
+          reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 
 CREATE TABLE attendance_movements (
             movement_id INTEGER PRIMARY KEY,
@@ -70,8 +89,8 @@ CREATE TABLE class_sessions (
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
   late_after_minutes INTEGER NOT NULL DEFAULT 10,
-  attendance_window_before_minutes INTEGER NOT NULL DEFAULT 15,
-  attendance_window_after_minutes INTEGER NOT NULL DEFAULT 30,
+  attendance_window_before_minutes INTEGER NOT NULL DEFAULT 10,
+  attendance_window_after_minutes INTEGER NOT NULL DEFAULT 20,
   status TEXT NOT NULL DEFAULT 'SCHEDULED' CHECK(status IN ('SCHEDULED','ACTIVE','COMPLETED','CANCELLED')),
   UNIQUE(course_id, session_date, start_time),
   FOREIGN KEY(course_id) REFERENCES courses(course_id),
@@ -86,6 +105,11 @@ CREATE TABLE classrooms (
   wifi_bssid TEXT,
   UNIQUE(building_name, room_number)
 );
+
+CREATE TABLE correction_requests(request_id INTEGER PRIMARY KEY,student_id INTEGER NOT NULL REFERENCES users(user_id),
+            session_id INTEGER NOT NULL REFERENCES class_sessions(session_id),requested_status TEXT NOT NULL,reason TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'PENDING',reviewed_by INTEGER REFERENCES users(user_id),review_reason TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT);
 
 CREATE TABLE courses (
   course_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -125,6 +149,60 @@ CREATE TABLE enrollments (
   FOREIGN KEY(student_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
+CREATE TABLE "legacy_attendance_events" (
+
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    student_id INTEGER NOT NULL,
+
+    session_id INTEGER NOT NULL,
+
+    timestamp DATETIME NOT NULL,
+
+    confidence_score REAL NOT NULL,
+
+    sensor_pair_id TEXT NOT NULL,
+
+    status TEXT NOT NULL,
+
+    FOREIGN KEY (student_id) REFERENCES "legacy_students"(id),
+
+    FOREIGN KEY (session_id) REFERENCES "legacy_sessions"(id)
+
+);
+
+CREATE TABLE "legacy_sessions" (
+
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    course_name TEXT NOT NULL,
+
+    session_date DATE NOT NULL,
+
+    start_time TEXT NOT NULL,
+
+    end_time TEXT NOT NULL
+
+);
+
+CREATE TABLE "legacy_students" (
+
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    student_id TEXT UNIQUE NOT NULL,
+
+    name TEXT NOT NULL,
+
+    ble_token TEXT
+
+);
+
+CREATE TABLE session_roster_members(session_id INTEGER NOT NULL REFERENCES class_sessions(session_id),
+            student_id INTEGER NOT NULL REFERENCES users(user_id), PRIMARY KEY(session_id,student_id));
+
+CREATE TABLE session_roster_snapshots(session_id INTEGER PRIMARY KEY REFERENCES class_sessions(session_id),
+            captured_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
 CREATE TABLE users (
   user_id INTEGER PRIMARY KEY AUTOINCREMENT,
   university_id TEXT NOT NULL UNIQUE,
@@ -151,6 +229,8 @@ CREATE INDEX idx_enrollments_student ON enrollments(student_id);
 CREATE INDEX idx_sessions_date ON class_sessions(session_date, start_time);
 
 CREATE INDEX movement_history ON attendance_movements(session_id,student_id,movement_id);
+
+CREATE UNIQUE INDEX one_pending_correction ON correction_requests(student_id,session_id) WHERE status='PENDING';
 
 CREATE VIEW professor_attendance_view AS
 SELECT cs.session_id, c.course_code, c.course_name, cs.session_date, cs.start_time, cs.end_time,

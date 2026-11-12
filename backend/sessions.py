@@ -6,7 +6,9 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
+from governance import course_writable, snapshot_session
 from db import open_database, rows
+from admin import audit_admin_change
 from movements import finalize_movements
 from permissions import authorize_session, owned_course, staff_only
 
@@ -14,7 +16,7 @@ class SessionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_extra={"example": {
         "course_id": 1, "classroom_id": 1, "session_date": "2026-09-25",
         "start_time": "10:00", "end_time": "11:30", "late_after_minutes": 10,
-        "attendance_window_before_minutes": 15, "attendance_window_after_minutes": 30,
+        "attendance_window_before_minutes": 10, "attendance_window_after_minutes": 20,
     }})
     course_id: StrictInt = Field(gt=0, le=9007199254740991)
     classroom_id: StrictInt = Field(gt=0, le=9007199254740991)
@@ -22,8 +24,8 @@ class SessionCreate(BaseModel):
     start_time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$", description="Local time, HH:MM or HH:MM:SS.")
     end_time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$")
     late_after_minutes: StrictInt = Field(default=10, ge=0, le=1440)
-    attendance_window_before_minutes: StrictInt = Field(default=15, ge=0, le=240)
-    attendance_window_after_minutes: StrictInt = Field(default=30, ge=0, le=240)
+    attendance_window_before_minutes: StrictInt = Field(default=10, ge=0, le=240)
+    attendance_window_after_minutes: StrictInt = Field(default=20, ge=0, le=240)
 
     @field_validator("session_date")
     @classmethod
@@ -69,6 +71,7 @@ def change_state(target, identifier, action, user):
         connection.execute("BEGIN IMMEDIATE")
         session = get_session(connection, session_number(identifier))
         authorize_session(connection, session, user)
+        course_writable(connection, session["course_id"])
         required, destination = {
             "start": ("SCHEDULED", "ACTIVE"),
             "close": ("ACTIVE", "COMPLETED"),
@@ -94,9 +97,11 @@ def change_state(target, identifier, action, user):
         ).fetchone():
             raise HTTPException(409, "A session with attendance records cannot be cancelled.")
         if action == "close":
+            snapshot_session(connection, session["session_id"])
             finalize_movements(connection, session["session_id"])
         connection.execute("UPDATE class_sessions SET status = ? WHERE session_id = ?",
                            (destination, session["session_id"]))
+        audit_admin_change(connection, user, action.upper(), 'class_sessions', session['session_id'], {'status': destination})
         session["status"] = destination
         return {"data": public_session(session)}
 
@@ -119,6 +124,7 @@ def create_session_router(target, auth):
             with open_database(target, write=True) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 course = owned_course(connection, body.course_id, user)
+                course_writable(connection, body.course_id)
                 if not connection.execute("SELECT 1 FROM classrooms WHERE classroom_id = ?", (body.classroom_id,)).fetchone():
                     raise HTTPException(404, "Classroom not found.")
                 duplicate = connection.execute("""
@@ -145,6 +151,7 @@ def create_session_router(target, auth):
                     tuple(values[key] for key in columns),
                 )
                 created = get_session(connection, cursor.lastrowid)
+                audit_admin_change(connection, user, 'CREATE', 'class_sessions', cursor.lastrowid, values)
         except sqlite3.IntegrityError:
             raise HTTPException(409, "The session conflicts with an existing database record.") from None
         return {"data": public_session(created)}

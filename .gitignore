@@ -1,16 +1,24 @@
+# Local configuration and credentials
 .env
 .env.*
 !.env.example
-**/.venv/
-**/__pycache__/
-**/.pytest_cache/
-*.py[cod]
+*.key
+*.pem
+*.p12
+*.pfx
+# Runtime and personal data
 *.db
 *.db-*
 *.sqlite*
 *.log
 backups/
 archive/
+**/logs/
+# Environments, dependencies and generated files
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+*.py[cod]
 .android-tools/
 .publish-tools/
 **/test-artifacts/
@@ -25,3 +33,4 @@ archive/
 .idea/
 .vscode/
 .DS_Store
+Database_and_Project_Progress_Report.docx

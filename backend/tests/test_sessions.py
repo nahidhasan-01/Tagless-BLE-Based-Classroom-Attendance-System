@@ -23,8 +23,8 @@ def test_create_detail_and_rules(client):
     assert detail["status"] == "SCHEDULED"
     assert detail["start_time"] == "10:00:00"
     assert detail["late_after_minutes"] == 10
-    assert detail["attendance_window_before_minutes"] == 15
-    assert detail["attendance_window_after_minutes"] == 30
+    assert detail["attendance_window_before_minutes"] == 10
+    assert detail["attendance_window_after_minutes"] == 20
     assert "professor_id" not in detail
     room = client.get("/api/classrooms").json()["data"][0]
     assert room["classroom_id"] == 1

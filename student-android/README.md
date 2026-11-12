@@ -10,7 +10,7 @@ Includes student sign-in, enrolled courses, sessions, personal attendance, recor
 3. Connect the phone by USB, unlock it and approve the computer's debugging prompt.
 4. Run **Install Student App.cmd** from the project folder. It installs the debug APK and forwards the backend port over USB.
 5. Open **Classroom Student**. Keep the server address `http://127.0.0.1:3000`.
-6. Sign in with student ID **S1003** and the password you previously set. Karim's ID is **S1004**. No default password is embedded in the app. Use **Set Password.cmd** if needed.
+6. Sign in with student ID **S1003** and the password you previously set. Another demo student ID is **S1004**. No default password is embedded in the app. Use **Set Password.cmd** if needed.
 7. Check Courses and Attendance. An empty course list means the professor must enroll this student through the professor dashboard's Students page.
 8. After reconnecting the USB cable, run **Connect Android Phone.cmd** again.
 

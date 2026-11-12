@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from db import open_database
+from governance import course_writable
 from permissions import authorize_session, staff_only
 
 
@@ -69,6 +70,7 @@ def create_movement_router(target, auth):
             c.execute('BEGIN IMMEDIATE')
             session = get_session(c, sid)
             authorize_session(c, session, user)
+            course_writable(c,session["course_id"])
             previous = c.execute('SELECT * FROM attendance_movements WHERE request_id=?',(body.request_id,)).fetchone()
             if previous:
                 action = 'ENTRY' if previous['event_type'] in ('FIRST_ENTRY','RE_ENTRY') else 'EXIT'
