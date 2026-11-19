@@ -19,6 +19,31 @@ For the dashboard guide, see ../frontend/README.md.
 Optional browser tests: install requirements-ui.txt, then run check_frontend.py.
 Browser tests use a temporary database copy and save screenshots in test-artifacts.
 
+## ESP32 attendance demo
+
+Use a test database with an active test student enrolled in the demo course,
+an active beacon registered to the classroom, and an active session with an
+open attendance window. From the repository root in PowerShell, register the
+advertised token against that test student's university ID:
+
+```powershell
+& .\backend\.venv\Scripts\python.exe .\backend\register_ble_token.py TEST001 TAGLESS_TEST_001
+```
+
+Replace `TEST001` with the actual demo account's university ID. In the
+backend environment, set `TAGLESS_DEVICE_KEY_1` to the scanner's secret
+if its beacon ID is 1. Use the real beacon ID in the variable name and
+configure the same secret in the scanner. Set `HOST=0.0.0.0` for a demo
+on a trusted LAN. The default port is 3000.
+
+The scanner sends `POST /api/detections` to the backend PC's LAN address.
+Send the device secret in the `X-Device-Key` header and JSON such as
+`{"beacon_id":1,"student_token":"TAGLESS_TEST_001","rssi":-62}`.
+`observed_mac` is optional diagnostic data. The backend assigns the
+timestamp. Send the same token twice during the check-in window and
+verify that one attendance row appears in the professor dashboard.
+The API reports `attendance_recorded` and then `duplicate_detection`.
+
 ## Step 1: set your passwords locally
 
 Double-click **Set Password.cmd** in Software Engineering.

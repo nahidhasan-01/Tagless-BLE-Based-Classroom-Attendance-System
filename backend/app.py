@@ -19,7 +19,7 @@ from governance import initialize_governance, preserve_history, course_writable
 from operations import create_operations_router
 from auth import AuthService, public_user
 from sessions import create_session_router
-from detections import create_detection_router
+from detections import create_detection_router, initialize_detection_tokens
 from movements import add_history, initialize_movements, create_movement_router
 from db import database_path, open_database, rows, validate_schema
 from permissions import authorize_session, course_scope, owned_course, session_scope, staff_only
@@ -111,6 +111,7 @@ def create_app(path=None):
         initialize_admin(target)
         initialize_decisions(target)
         initialize_governance(target)
+        initialize_detection_tokens(target)
         yield
 
     app = FastAPI(title="Tagless Attendance API",

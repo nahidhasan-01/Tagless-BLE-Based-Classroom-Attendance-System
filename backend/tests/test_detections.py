@@ -31,6 +31,27 @@ def hardware(database,monkeypatch):
 BODY = {'beacon_id': 1, 'rssi': -35, 'tag_id': '6a:b4:15:19:61:d3'}
 
 
+def test_fixed_token_detection(hardware, monkeypatch):
+    client, path = hardware
+    monkeypatch.setenv('TAGLESS_DEVICE_KEY_1', 'test-device-key')
+    with sqlite3.connect(path) as c:
+        c.execute("INSERT INTO student_tokens(token,student_id) VALUES ('TAGLESS_TEST_001',1)")
+    body = {'beacon_id': 1, 'rssi': -35, 'student_token': 'TAGLESS_TEST_001'}
+    headers = {'X-Device-Key': 'test-device-key'}
+    assert client.post('/api/detections', json=body).status_code == 401
+    assert client.post('/api/detections', json=body | {'student_token': 'UNKNOWN_TOKEN'}, headers=headers).status_code == 404
+    for mac, result in [('AA:BB:CC:DD:EE:01', 'attendance_recorded'),
+                        ('AA:BB:CC:DD:EE:02', 'duplicate_detection')]:
+        response = client.post('/api/detections', json=body | {'observed_mac': mac}, headers=headers)
+        assert response.status_code == 201
+        assert response.json()['data']['result'] == result
+    with sqlite3.connect(path) as c:
+        assert c.execute('SELECT COUNT(*) FROM attendance WHERE session_id=2 AND student_id=1').fetchone()[0] == 1
+        assert c.execute('SELECT observed_mac FROM detection_logs ORDER BY detection_id').fetchall() == [
+            ('AA:BB:CC:DD:EE:01',), ('AA:BB:CC:DD:EE:02',),
+        ]
+
+
 def test_detection_and_repeat(hardware):
     client, path = hardware
     first = client.post('/api/detections', json=BODY)

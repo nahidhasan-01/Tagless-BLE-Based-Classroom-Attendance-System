@@ -1,39 +1,74 @@
 """ESP32 detection ingestion for the local hardware prototype."""
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
+import hmac
+import os
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from attendance_clock import now_seoul,window_info
 from governance import course_writable
 from db import open_database
 
 
+MAC_PATTERN = r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$'
+TOKEN_PATTERN = r'^[A-Za-z0-9_-]{8,64}$'
+
+
+def initialize_detection_tokens(target):
+    with open_database(target, write=True) as c:
+        c.execute('BEGIN IMMEDIATE')
+        c.execute("""CREATE TABLE IF NOT EXISTS student_tokens (
+            token TEXT PRIMARY KEY NOT NULL,
+            student_id INTEGER NOT NULL REFERENCES users(user_id),
+            is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+        )""")
+        columns = {row['name'] for row in c.execute('PRAGMA table_info(detection_logs)')}
+        if columns and 'observed_mac' not in columns:
+            c.execute('ALTER TABLE detection_logs ADD COLUMN observed_mac TEXT')
+
+
 class DetectionInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     beacon_id: StrictInt = Field(gt=0, le=9007199254740991)
     rssi: StrictInt = Field(ge=-127, le=0)
-    tag_id: str = Field(pattern=r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+    tag_id: str | None = Field(default=None, pattern=MAC_PATTERN)
+    student_token: str | None = Field(default=None, pattern=TOKEN_PATTERN)
+    observed_mac: str | None = Field(default=None, pattern=MAC_PATTERN)
 
-    @field_validator('tag_id')
-    @classmethod
-    def normalize_tag(cls, value):
-        return value.lower()
+    @model_validator(mode='after')
+    def check_identity(self):
+        if (self.tag_id is None) == (self.student_token is None):
+            raise ValueError('Provide exactly one of tag_id and student_token.')
+        return self
 
 
 def create_detection_router(target):
     router = APIRouter()
 
     @router.post('/api/detections', tags=['Detections'], status_code=201)
-    def detect(body: DetectionInput):
+    def detect(body: DetectionInput, x_device_key: str = Header(default='')):
+        expected_key = os.getenv(f'TAGLESS_DEVICE_KEY_{body.beacon_id}')
+        if (body.student_token is not None or expected_key) and (
+            not expected_key or not hmac.compare_digest(x_device_key.encode(), expected_key.encode())
+        ):
+            raise HTTPException(401, 'Invalid classroom device key.')
+        legacy_tag = body.tag_id.lower() if body.tag_id else None
         with open_database(target, write=True) as c:
             c.execute('BEGIN IMMEDIATE')
             beacon = c.execute("SELECT * FROM beacons WHERE beacon_id=? AND status='ACTIVE'", (body.beacon_id,)).fetchone()
             if not beacon:
                 raise HTTPException(404, 'Active beacon not found.')
-            students = c.execute("SELECT user_id FROM users WHERE lower(device_hash)=? AND role='STUDENT' AND is_active=1", (body.tag_id,)).fetchall()
+            if body.student_token is not None:
+                students = c.execute("""SELECT u.user_id FROM student_tokens t
+                    JOIN users u ON u.user_id=t.student_id
+                    WHERE t.token=? AND t.is_active=1 AND u.role='STUDENT' AND u.is_active=1""",
+                    (body.student_token,)).fetchall()
+            else:
+                students = c.execute("SELECT user_id FROM users WHERE lower(device_hash)=? AND role='STUDENT' AND is_active=1", (legacy_tag,)).fetchall()
             if not students:
-                raise HTTPException(404, 'Tag is not registered to an active student.')
+                detail = {'result': 'unknown_token'} if body.student_token else 'Tag is not registered to an active student.'
+                raise HTTPException(404, detail)
             if len(students) != 1:
                 raise HTTPException(409, 'Tag matches multiple students; correct the device mapping.')
             sessions = c.execute("SELECT * FROM class_sessions WHERE classroom_id=? AND status='ACTIVE'", (beacon['classroom_id'],)).fetchall()
@@ -55,9 +90,9 @@ def create_detection_router(target):
             arrival_status='LATE' if now>datetime.fromisoformat(timing['late_at']) else 'PRESENT'
             timestamp = now.isoformat(timespec='seconds')
             detection = c.execute('''INSERT INTO detection_logs
-                (student_id,session_id,beacon_id,rssi,detected_at,device_hash,validation_result,rejection_reason)
-                VALUES (?,?,?,?,?,?,?,?)''',
-                (uid, sid, body.beacon_id, body.rssi, timestamp, body.tag_id,
+                (student_id,session_id,beacon_id,rssi,detected_at,device_hash,observed_mac,validation_result,rejection_reason)
+                VALUES (?,?,?,?,?,?,?,?,?)''',
+                (uid, sid, body.beacon_id, body.rssi, timestamp, legacy_tag, body.observed_mac,
                  'REJECTED' if rejected else 'ACCEPTED',
                  rejection))
             did = detection.lastrowid
@@ -73,7 +108,16 @@ def create_detection_router(target):
                         (student_id,session_id,status,entry_time,verification_method,first_detection_id,last_detection_id)
                         VALUES (?,?,?,?,'BLE',?,?)''', (uid, sid, arrival_status, timestamp, did, did))
             status = c.execute('SELECT status FROM attendance WHERE student_id=? AND session_id=?', (uid, sid)).fetchone()
+            if protected:
+                result = 'protected_attendance'
+            elif rejected:
+                result = 'outside_attendance_window'
+            elif attendance and attendance['entry_time']:
+                result = 'duplicate_detection'
+            else:
+                result = 'attendance_recorded'
             return {'data': {'detection_id': did, 'session_id': sid, 'student_id': uid,
+                             'result': result,
                              'validation_result': 'REJECTED' if rejected else 'ACCEPTED',
                              'attendance_status': status['status'] if status else None, 'checkin':timing,'rejection_reason':rejection}}
 
