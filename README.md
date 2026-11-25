@@ -8,7 +8,8 @@ A local classroom attendance prototype with a **FastAPI/SQLite backend**, three 
 - **Professor:** today's meetings, course/student details, manual attendance, classroom movements, live attendance refresh, objection reviews, and CSV/print-to-PDF reports.
 - **Student:** enrolled courses and professors, personal attendance and movement history, attendance summaries, objections and professor responses, personal CSV/PDF reports, and password changes.
 - **Attendance:** ESP32 detection API, active-session checks, enforced attendance windows, late classification, manual-record precedence, and historical roster preservation.
-- **Android:** student login, courses, class sessions and personal attendance. Phone BLE scanning and ESP32 firmware are **not included**; signal filtering and real-classroom hardware verification remain unfinished.
+- **ESP32 prototype:** a connectivity-test firmware with BLE name filtering, RSSI confirmation, cooldown handling and Wi-Fi failure reporting is available in `esp32/`. Real-classroom hardware verification remains unfinished.
+- **Android:** student login, courses, class sessions and personal attendance. Phone BLE scanning and ESP32 production provisioning are **not included**; signal filtering and real-classroom hardware verification remain unfinished.
 
 No live database, passwords, session tokens, private `.env`, student exports, signing keys, backups or generated builds are published. A fictional demo database is generated locally.
 
@@ -97,6 +98,7 @@ The Android prototype does not implement the new web objection/password-reset in
 | `backend/` | API, permissions, authentication, attendance, migrations and tests |
 | `frontend/` | Admin, professor and student panels |
 | `student-android/` | Android student prototype and Gradle wrapper |
+| `esp32/` | ESP32 BLE-to-backend connectivity-test firmware |
 | `database/schema.sql` | Current database structure, with no records |
 | `backend/init_demo.py` | Fictional, reproducible demo initializer |
 | `docs/` | Current project status and historical progress report |

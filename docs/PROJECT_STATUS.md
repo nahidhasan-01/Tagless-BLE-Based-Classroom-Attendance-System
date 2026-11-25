@@ -8,6 +8,7 @@
 - Academic-term archive/restore, CSV account import and bulk enrollment.
 - Manual session lifecycle, attendance decisions with reasons and movement timelines.
 - BLE detection ingestion with active-session and check-in-window checks, late classification and manual-record precedence.
+- ESP32 connectivity-test firmware with BLE name filtering, RSSI confirmation and POST cooldown.
 - Stable completed-meeting roster snapshots when closing meetings or changing enrollment.
 - Student objections with professor/admin review, responses and decision history.
 - Live professor/student refresh, course-specific history and CSV/print-to-PDF reporting.

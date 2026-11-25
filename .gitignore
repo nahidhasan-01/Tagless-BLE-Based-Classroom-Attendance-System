@@ -30,6 +30,7 @@ archive/
 *.aab
 *.jks
 *.keystore
+esp32/**/secrets.h
 .idea/
 .vscode/
 .DS_Store
