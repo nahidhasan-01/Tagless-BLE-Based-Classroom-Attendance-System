@@ -210,7 +210,17 @@ $("#login-form").addEventListener("submit", async event => {
     $("#admin-link").hidden = state.user.role !== "ADMIN";
     $("#profile-name").textContent = state.user.full_name;
     $("#profile-role").textContent = human(state.user.role);
-    $("#avatar").textContent = initials(state.user.full_name);
+    const avatar = $("#avatar");
+    avatar.textContent = initials(state.user.full_name);
+    if (state.user.role === "PROFESSOR" && state.user.university_id === "P001") {
+      const portrait = new Image();
+      portrait.alt = "";
+      portrait.className = "profile-portrait";
+      portrait.addEventListener("load", () => {
+        if (state.user === resultUser.data) avatar.replaceChildren(portrait);
+      }, {once: true});
+      portrait.src = "/assets/rajendra-dhakal.jpg";
+    }
     $("#password").value = ""; $("#login-screen").hidden = true; $("#workspace").hidden = false;
     notice(""); await loadAll();
   } catch (error) { signedOut(error.message); }
@@ -314,7 +324,8 @@ async function openStudentHistory(id) {
     $('#history-subtitle').textContent='Student ID: '+result.student.university_id+' | '+(course()?.course_name||'Selected course');
     const completed = result.data.filter(row => row.session.status === "COMPLETED");
     const count = status => completed.filter(row => row.status === status).length;
-    const summary = '<div class="history-summary">' + completed.length + ' completed sessions | Present: ' + count("PRESENT") + ' | Late: ' + count("LATE") + ' | Absent: ' + count("ABSENT") + ' | Left early: ' + count("LEFT_EARLY") + ' | Excused: ' + count("EXCUSED") + '</div>';
+    const cheatingCount = completed.filter(row => row.suspected_cheating === true).length;
+    const summary = '<div class="history-summary">' + completed.length + ' completed sessions | Present: ' + count("PRESENT") + ' | Late: ' + count("LATE") + ' | Absent: ' + count("ABSENT") + ' | Cheating: ' + cheatingCount + ' | Excused: ' + count("EXCUSED") + '</div>';
     const note = '<p class="muted small">Inferred results use the saved session roster when available, otherwise the current course roster. They are not saved attendance records. Scheduled and cancelled sessions are excluded from the summary.</p>';
     content.innerHTML = summary + note + (!result.data.length ? '<p>No attendance history is available for this student in your courses.</p>' :
       '<div class="table-scroll"><table><thead><tr><th>Date / course</th><th>Session</th><th>Attendance</th><th>First entry</th><th>Final exit</th><th>Movements</th><th>Record</th><th>Decision / reason</th></tr></thead><tbody>' + result.data.map(row =>
