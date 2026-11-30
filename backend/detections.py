@@ -6,7 +6,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from attendance_clock import now_seoul,window_info
 from governance import course_writable
@@ -38,7 +38,12 @@ class DetectionInput(BaseModel):
     tag_id: str | None = Field(default=None, pattern=MAC_PATTERN)
     student_token: str | None = Field(default=None, pattern=TOKEN_PATTERN)
     observed_mac: str | None = Field(default=None, pattern=MAC_PATTERN)
-    movement: Literal['ENTRY', 'EXIT'] | None = None
+    movement: Literal['entry', 'exit'] | None = 'entry'
+
+    @field_validator('movement', mode='before')
+    @classmethod
+    def normalize_movement(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
 
     @model_validator(mode='after')
     def check_identity(self):
@@ -74,6 +79,7 @@ def create_detection_router(target, auth):
 
     @router.post('/api/detections', tags=['Detections'], status_code=201)
     def detect(body: DetectionInput, x_device_key: str = Header(default='')):
+        movement = body.movement if 'movement' in body.model_fields_set else None
         expected_key = os.getenv(f'TAGLESS_DEVICE_KEY_{body.beacon_id}')
         if (body.student_token is not None or expected_key) and (
             not expected_key or not hmac.compare_digest(x_device_key.encode(), expected_key.encode())
@@ -114,14 +120,14 @@ def create_detection_router(target, auth):
                              or (attendance and (attendance['verification_method'] == 'MANUAL' or attendance['exit_time'])))
             entered = bool(attendance and attendance['entry_time'])
             outside = bool(previous and previous['event_type'] == 'TEMPORARY_EXIT')
-            leaving = body.movement == 'EXIT'
+            leaving = movement == 'exit'
             first_entry = not entered and not leaving
             now=now_seoul()
             timing=window_info(session,now)
             rejection = None
             if protected:
                 rejection = 'Existing manual attendance or movement/final exit takes precedence.'
-            elif (first_entry or body.movement is None) and timing['state'] != 'OPEN':
+            elif (first_entry or movement is None) and timing['state'] != 'OPEN':
                 rejection = 'Detection is outside the attendance check-in window.'
             rejected=bool(rejection)
             arrival_status='LATE' if now>datetime.fromisoformat(timing['late_at']) else 'PRESENT'
@@ -155,7 +161,7 @@ def create_detection_router(target, auth):
                         VALUES (?,?,?,?,'BLE',?,?)''', (uid, sid, arrival_status, timestamp, did, did))
                 if first_entry:
                     event = 'FIRST_ENTRY'
-                elif outside and body.movement == 'ENTRY':
+                elif outside and movement == 'entry':
                     event = 'RE_ENTRY'
             if event:
                 c.execute("""INSERT INTO attendance_movements

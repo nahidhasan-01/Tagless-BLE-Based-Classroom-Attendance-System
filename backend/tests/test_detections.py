@@ -85,8 +85,8 @@ def test_ble_exit_and_reentry_after_checkin_window(hardware, monkeypatch):
         return response.json()['data']
 
     assert detect('EXIT', '09:59:00')['movement'] is None
-    assert detect('ENTRY', '10:00:00')['movement'] == 'FIRST_ENTRY'
-    assert detect('EXIT', '10:40:00')['movement'] == 'TEMPORARY_EXIT'
+    assert detect('entry', '10:00:00')['movement'] == 'FIRST_ENTRY'
+    assert detect('exit', '10:40:00')['movement'] == 'TEMPORARY_EXIT'
     assert detect('EXIT', '10:40:05')['movement'] is None
     login = client.post('/api/auth/login', data={'username': 'P1', 'password': 'Test-only-password-2026'})
     client.headers['Authorization'] = 'Bearer ' + login.json()['access_token']

@@ -2852,15 +2852,16 @@
               {
                 "type": "string",
                 "enum": [
-                  "ENTRY",
-                  "EXIT"
+                  "entry",
+                  "exit"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Movement"
+            "title": "Movement",
+            "default": "entry"
           }
         },
         "additionalProperties": false,
