@@ -6,18 +6,28 @@
 #include <map>
 #include "secrets.h"
 
+#ifndef DEVICE_KEY
+#define DEVICE_KEY ""
+#endif
+
 const int BEACON_ID = 1;
 const char* ADVERTISER_NAME = "CLASSROOM-STUDENT";
 const char* MOBILE_TOKEN_PREFIX = "8f34c1a2-";
-const int RSSI_THRESHOLD = -63;
-const int CONFIRM_CYCLES = 2;
-const unsigned long COOLDOWN_MS = 60000;
+const int ENTRY_RSSI_THRESHOLD = -63;
+const int EXIT_RSSI_THRESHOLD = -68;
+const int ENTRY_CYCLES = 2;
+const int EXIT_CYCLES = 3;
+const unsigned long PRESENCE_REFRESH_MS = 60000;
 
 struct TagState {
   int strongCycles = 0;
+  int weakCycles = 0;
   bool seen = false;
-  bool everSent = false;
-  unsigned long lastSentMs = 0;
+  bool inside = false;
+  bool isMobile = false;
+  int lastRssi = -127;
+  String mac;
+  unsigned long lastEntryMs = 0;
 };
 
 std::map<String, TagState> tags;
@@ -42,7 +52,7 @@ void connectWifi() {
   }
 }
 
-bool submitDetection(const String& identity, const String& mac, bool isMobile, int rssi) {
+bool submitDetection(const String& identity, const TagState& tag, const char* movement) {
   if (WiFi.status() != WL_CONNECTED) {
     connectWifi();
     if (WiFi.status() != WL_CONNECTED) {
@@ -59,24 +69,27 @@ bool submitDetection(const String& identity, const String& mac, bool isMobile, i
   }
 
   String body = "{\"beacon_id\":" + String(BEACON_ID) +
-                ",\"rssi\":" + String(rssi);
-  if (isMobile) {
-    body += ",\"student_token\":\"" + identity + "\",\"observed_mac\":\"" + mac + "\"}";
+                ",\"rssi\":" + String(tag.lastRssi) + ",\"movement\":\"" + movement + "\"";
+  if (tag.isMobile) {
+    body += ",\"student_token\":\"" + identity + "\",\"observed_mac\":\"" + tag.mac + "\"}";
   } else {
-    body += ",\"tag_id\":\"" + mac + "\"}";
+    body += ",\"tag_id\":\"" + tag.mac + "\"}";
   }
 
   int status = http.POST(body);
-  Serial.printf("Detection POST -> HTTP %d\n", status);
+  String response;
+  Serial.printf("%s POST -> HTTP %d\n", movement, status);
 
   if (status > 0) {
-    Serial.println(http.getString());
+    response = http.getString();
+    Serial.println(response);
   } else {
     Serial.printf("HTTP error: %s\n", http.errorToString(status).c_str());
   }
 
   http.end();
-  return status >= 200 && status < 300;
+  return status >= 200 && status < 300 &&
+         response.indexOf("\"validation_result\":\"ACCEPTED\"") >= 0;
 }
 
 void setup() {
@@ -129,28 +142,35 @@ void loop() {
       continue;
     }
     tag.seen = true;
-    tag.strongCycles =
-      (rssi >= RSSI_THRESHOLD) ? tag.strongCycles + 1 : 0;
-
-    Serial.printf("%s rssi=%d strong=%d/%d\n",
-                  isMobile ? "UniCheck device" : mac.c_str(), rssi,
-                  tag.strongCycles, CONFIRM_CYCLES);
-
-    bool cooledDown =
-      !tag.everSent ||
-      (millis() - tag.lastSentMs > COOLDOWN_MS);
-
-    if (tag.strongCycles >= CONFIRM_CYCLES && cooledDown) {
-      if (submitDetection(identity, mac, isMobile, rssi)) {
-        tag.everSent = true;
-        tag.lastSentMs = millis();
-      }
-    }
+    tag.isMobile = isMobile;
+    tag.mac = mac;
+    tag.lastRssi = rssi;
   }
 
   for (auto& kv : tags) {
-    if (!kv.second.seen) {
-      kv.second.strongCycles = 0;
+    TagState& tag = kv.second;
+    const bool strong = tag.seen && tag.lastRssi >= ENTRY_RSSI_THRESHOLD;
+    const bool weak = !tag.seen || tag.lastRssi <= EXIT_RSSI_THRESHOLD;
+    tag.strongCycles = strong ? min(tag.strongCycles + 1, ENTRY_CYCLES) : 0;
+    tag.weakCycles = tag.inside && weak ? min(tag.weakCycles + 1, EXIT_CYCLES) : 0;
+
+    if (tag.seen || tag.inside) {
+      Serial.printf("%s rssi=%d seen=%d strong=%d/%d weak=%d/%d\n",
+                    tag.isMobile ? "UniCheck device" : tag.mac.c_str(),
+                    tag.lastRssi, tag.seen, tag.strongCycles, ENTRY_CYCLES,
+                    tag.weakCycles, EXIT_CYCLES);
+    }
+    if (tag.inside && tag.weakCycles == EXIT_CYCLES) {
+      if (submitDetection(kv.first, tag, "EXIT")) {
+        tag.inside = false;
+        tag.weakCycles = 0;
+      }
+    } else if (tag.strongCycles == ENTRY_CYCLES &&
+               (!tag.inside || millis() - tag.lastEntryMs >= PRESENCE_REFRESH_MS)) {
+      if (submitDetection(kv.first, tag, "ENTRY")) {
+        tag.inside = true;
+        tag.lastEntryMs = millis();
+      }
     }
   }
 

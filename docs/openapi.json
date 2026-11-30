@@ -2846,6 +2846,21 @@
               }
             ],
             "title": "Observed Mac"
+          },
+          "movement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ENTRY",
+                  "EXIT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movement"
           }
         },
         "additionalProperties": false,

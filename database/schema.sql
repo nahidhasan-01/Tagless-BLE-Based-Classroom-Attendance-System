@@ -44,9 +44,11 @@ CREATE TABLE attendance_movements (
             student_id INTEGER NOT NULL REFERENCES users(user_id),
             event_type TEXT NOT NULL CHECK(event_type IN ('FIRST_ENTRY','TEMPORARY_EXIT','RE_ENTRY','FINAL_EXIT')),
             occurred_at TEXT NOT NULL,
-            recorded_by INTEGER NOT NULL REFERENCES users(user_id),
+            recorded_by INTEGER REFERENCES users(user_id),
             request_id TEXT NOT NULL UNIQUE,
-            source TEXT NOT NULL DEFAULT 'MANUAL' CHECK(source='MANUAL')
+            source TEXT NOT NULL DEFAULT 'MANUAL',
+            CHECK((source='MANUAL' AND recorded_by IS NOT NULL)
+               OR (source='BLE' AND recorded_by IS NULL))
         );
 
 CREATE TABLE attendance_overrides (

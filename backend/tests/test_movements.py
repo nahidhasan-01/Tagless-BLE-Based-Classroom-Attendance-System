@@ -1,6 +1,7 @@
 import sqlite3
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
+from movements import initialize_movements
 from test_api import client, database, encoded_password, login_as
 
 
@@ -73,3 +74,23 @@ def test_legacy_records_unchanged(client,database):
     assert all(not r['movements'] for r in data)
     with sqlite3.connect(database) as c:
         assert c.execute('SELECT * FROM attendance WHERE session_id=1').fetchall()==before
+
+
+def test_migrate_existing_manual_movements(database):
+    with sqlite3.connect(database) as c:
+        c.executescript("""
+            CREATE TABLE attendance_movements (
+                movement_id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL,
+                student_id INTEGER NOT NULL, event_type TEXT NOT NULL, occurred_at TEXT NOT NULL,
+                recorded_by INTEGER NOT NULL, request_id TEXT NOT NULL UNIQUE,
+                source TEXT NOT NULL DEFAULT 'MANUAL' CHECK(source='MANUAL')
+            );
+            CREATE INDEX movement_history ON attendance_movements(session_id,student_id,movement_id);
+            INSERT INTO attendance_movements VALUES
+                (10,2,1,'FIRST_ENTRY','2026-09-23T10:00:00+09:00',3,'legacy-request-example','MANUAL');
+        """)
+        expected = c.execute('SELECT * FROM attendance_movements').fetchall()
+    initialize_movements(database)
+    initialize_movements(database)
+    with sqlite3.connect(database) as c:
+        assert c.execute('SELECT * FROM attendance_movements').fetchall() == expected

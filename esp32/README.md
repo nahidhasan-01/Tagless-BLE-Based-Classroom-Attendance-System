@@ -30,6 +30,10 @@ Keep `secrets.h` uncommitted. The repository ignores `esp32/**/secrets.h`.
 4. Start an attendance session in the scanner's assigned classroom. Bring
    the phone near the scanner through two scan cycles, then confirm the
    professor dashboard shows one attendance record.
+5. Walk away with the phone. After three weak or missed scans, look for
+   `EXIT POST` in Serial Monitor and a temporary exit in the dashboard.
+   Return to test re-entry. Leave again and close the session to verify
+   that the last departure appears as the final exit.
 
 The app obtains a stable, opaque UUID from the authenticated backend and
 broadcasts it as a 128-bit BLE service UUID. No student name or university
@@ -53,7 +57,9 @@ A successful request returns HTTP 201. HTTP 404 and 409 responses usually indica
 
 - The legacy named advertiser test depends on a BLE MAC address.
 - iPhones and other devices may rotate advertised addresses.
-- RSSI threshold `-63` is only a starting value and must be calibrated at the final mounting position.
+- The scanner starts with an entry threshold of -63 dBm and an exit
+  threshold of -68 dBm. Calibrate both at the final mounting position.
+  A lost advertisement can also mean the app stopped broadcasting.
 - Mobile token detections require the scanner key. Legacy MAC detections
   also require it when a key is configured for their beacon.
 - The setup is intended only for a trusted local-network classroom demonstration.

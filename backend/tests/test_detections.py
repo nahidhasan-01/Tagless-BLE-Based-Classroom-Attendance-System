@@ -73,6 +73,40 @@ def test_detection_and_repeat(hardware):
         assert c.execute('SELECT entry_time,first_detection_id,last_detection_id FROM attendance WHERE session_id=2 AND student_id=1').fetchall() == [(entry, 1, 2)]
 
 
+def test_ble_exit_and_reentry_after_checkin_window(hardware, monkeypatch):
+    from datetime import datetime
+    client, path = hardware
+
+    def detect(action, clock):
+        stamp = f'2026-09-23T{clock}+09:00'
+        monkeypatch.setattr('detections.now_seoul', lambda: datetime.fromisoformat(stamp))
+        response = client.post('/api/detections', json=BODY | {'movement': action})
+        assert response.status_code == 201
+        return response.json()['data']
+
+    assert detect('EXIT', '09:59:00')['movement'] is None
+    assert detect('ENTRY', '10:00:00')['movement'] == 'FIRST_ENTRY'
+    assert detect('EXIT', '10:40:00')['movement'] == 'TEMPORARY_EXIT'
+    assert detect('EXIT', '10:40:05')['movement'] is None
+    login = client.post('/api/auth/login', data={'username': 'P1', 'password': 'Test-only-password-2026'})
+    client.headers['Authorization'] = 'Bearer ' + login.json()['access_token']
+    path_to_report = '/api/sessions/2/attendance'
+    record = next(row for row in client.get(path_to_report).json()['data'] if row['student_id'] == 1)
+    assert record['temporary_exit_time'] == '2026-09-23T10:40:00+09:00'
+    assert record['final_exit_time'] is None
+    assert detect('ENTRY', '10:45:00')['movement'] == 'RE_ENTRY'
+    assert detect('EXIT', '10:55:00')['movement'] == 'TEMPORARY_EXIT'
+    assert client.post('/api/sessions/2/close').status_code == 200
+    record = next(row for row in client.get(path_to_report).json()['data'] if row['student_id'] == 1)
+    assert record['entry_time'] == '2026-09-23T10:00:00+09:00'
+    assert record['final_exit_time'] == '2026-09-23T10:55:00+09:00'
+    assert [(event['event_type'], event['source']) for event in record['movements']] == [
+        ('FIRST_ENTRY', 'BLE'), ('TEMPORARY_EXIT', 'BLE'), ('RE_ENTRY', 'BLE'), ('FINAL_EXIT', 'BLE'),
+    ]
+    with sqlite3.connect(path) as c:
+        assert c.execute('SELECT count(*) FROM attendance WHERE session_id=2 AND student_id=1').fetchone()[0] == 1
+
+
 @pytest.mark.parametrize('change,code', [({'tag_id':'00:00:00:00:00:00'},404),
     ({'beacon_id':2},404), ({'rssi':-128},422), ({'beacon_id':True},422),
     ({'tag_id':'invalid'},422)])

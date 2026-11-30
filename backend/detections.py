@@ -3,6 +3,7 @@ from datetime import datetime
 import hmac
 import os
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
@@ -37,6 +38,7 @@ class DetectionInput(BaseModel):
     tag_id: str | None = Field(default=None, pattern=MAC_PATTERN)
     student_token: str | None = Field(default=None, pattern=TOKEN_PATTERN)
     observed_mac: str | None = Field(default=None, pattern=MAC_PATTERN)
+    movement: Literal['ENTRY', 'EXIT'] | None = None
 
     @model_validator(mode='after')
     def check_identity(self):
@@ -105,11 +107,22 @@ def create_detection_router(target, auth):
                 raise HTTPException(403, 'Student is not actively enrolled in this course.')
             attendance = c.execute('SELECT * FROM attendance WHERE student_id=? AND session_id=?', (uid, sid)).fetchone()
             # A radio packet cannot reverse a professor's movement or correction.
-            movement = c.execute('SELECT 1 FROM attendance_movements WHERE student_id=? AND session_id=? LIMIT 1', (uid, sid)).fetchone()
-            protected = bool(movement or (attendance and (attendance['verification_method'] == 'MANUAL' or attendance['exit_time'])))
+            previous = c.execute("""SELECT event_type,source FROM attendance_movements
+                WHERE student_id=? AND session_id=? ORDER BY movement_id DESC LIMIT 1""",
+                (uid, sid)).fetchone()
+            protected = bool((previous and previous['source'] == 'MANUAL')
+                             or (attendance and (attendance['verification_method'] == 'MANUAL' or attendance['exit_time'])))
+            entered = bool(attendance and attendance['entry_time'])
+            outside = bool(previous and previous['event_type'] == 'TEMPORARY_EXIT')
+            leaving = body.movement == 'EXIT'
+            first_entry = not entered and not leaving
             now=now_seoul()
             timing=window_info(session,now)
-            rejection='Existing manual attendance or movement/final exit takes precedence.' if protected else 'Detection is outside the attendance check-in window.' if timing['state']!='OPEN' else None
+            rejection = None
+            if protected:
+                rejection = 'Existing manual attendance or movement/final exit takes precedence.'
+            elif (first_entry or body.movement is None) and timing['state'] != 'OPEN':
+                rejection = 'Detection is outside the attendance check-in window.'
             rejected=bool(rejection)
             arrival_status='LATE' if now>datetime.fromisoformat(timing['late_at']) else 'PRESENT'
             timestamp = now.isoformat(timespec='seconds')
@@ -120,7 +133,16 @@ def create_detection_router(target, auth):
                  'REJECTED' if rejected else 'ACCEPTED',
                  rejection))
             did = detection.lastrowid
-            if not rejected:
+            event = None
+            if not rejected and leaving:
+                if entered and not outside:
+                    if not previous:
+                        c.execute("""INSERT INTO attendance_movements
+                            (session_id,student_id,event_type,occurred_at,request_id,source)
+                            VALUES (?,?,'FIRST_ENTRY',?,?,'BLE')""",
+                            (sid, uid, attendance['entry_time'], f'ble-{uuid.uuid4()}'))
+                    event = 'TEMPORARY_EXIT'
+            elif not rejected:
                 if attendance:
                     c.execute('''UPDATE attendance SET last_detection_id=?,
                         first_detection_id=COALESCE(first_detection_id,?),
@@ -131,17 +153,28 @@ def create_detection_router(target, auth):
                     c.execute('''INSERT INTO attendance
                         (student_id,session_id,status,entry_time,verification_method,first_detection_id,last_detection_id)
                         VALUES (?,?,?,?,'BLE',?,?)''', (uid, sid, arrival_status, timestamp, did, did))
+                if first_entry:
+                    event = 'FIRST_ENTRY'
+                elif outside and body.movement == 'ENTRY':
+                    event = 'RE_ENTRY'
+            if event:
+                c.execute("""INSERT INTO attendance_movements
+                    (session_id,student_id,event_type,occurred_at,request_id,source)
+                    VALUES (?,?,?,?,?,'BLE')""", (sid, uid, event, timestamp, f'ble-{uuid.uuid4()}'))
             status = c.execute('SELECT status FROM attendance WHERE student_id=? AND session_id=?', (uid, sid)).fetchone()
             if protected:
                 result = 'protected_attendance'
             elif rejected:
                 result = 'outside_attendance_window'
-            elif attendance and attendance['entry_time']:
-                result = 'duplicate_detection'
-            else:
+            elif event == 'FIRST_ENTRY':
                 result = 'attendance_recorded'
+            elif event:
+                result = 'movement_recorded'
+            else:
+                result = 'duplicate_detection'
             return {'data': {'detection_id': did, 'session_id': sid, 'student_id': uid,
                              'result': result,
+                             'movement': event,
                              'validation_result': 'REJECTED' if rejected else 'ACCEPTED',
                              'attendance_status': status['status'] if status else None, 'checkin':timing,'rejection_reason':rejection}}
 

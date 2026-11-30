@@ -1,4 +1,4 @@
-"""Audited manual classroom movements; BLE ingestion is not enabled yet."""
+"""Audited manual and BLE classroom movements."""
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -12,16 +12,29 @@ from permissions import authorize_session, staff_only
 
 def initialize_movements(target):
     with open_database(target, write=True) as c:
+        c.execute("BEGIN IMMEDIATE")
+        columns = {row['name']: row for row in c.execute("PRAGMA table_info(attendance_movements)")}
+        legacy = columns and columns['recorded_by']['notnull']
+        if legacy:
+            c.execute("ALTER TABLE attendance_movements RENAME TO attendance_movements_legacy")
         c.execute("""CREATE TABLE IF NOT EXISTS attendance_movements (
             movement_id INTEGER PRIMARY KEY,
             session_id INTEGER NOT NULL REFERENCES class_sessions(session_id),
             student_id INTEGER NOT NULL REFERENCES users(user_id),
             event_type TEXT NOT NULL CHECK(event_type IN ('FIRST_ENTRY','TEMPORARY_EXIT','RE_ENTRY','FINAL_EXIT')),
             occurred_at TEXT NOT NULL,
-            recorded_by INTEGER NOT NULL REFERENCES users(user_id),
+            recorded_by INTEGER REFERENCES users(user_id),
             request_id TEXT NOT NULL UNIQUE,
-            source TEXT NOT NULL DEFAULT 'MANUAL' CHECK(source='MANUAL')
+            source TEXT NOT NULL DEFAULT 'MANUAL',
+            CHECK((source='MANUAL' AND recorded_by IS NOT NULL)
+               OR (source='BLE' AND recorded_by IS NULL))
         )""")
+        if legacy:
+            c.execute("""INSERT INTO attendance_movements
+                (movement_id,session_id,student_id,event_type,occurred_at,recorded_by,request_id,source)
+                SELECT movement_id,session_id,student_id,event_type,occurred_at,recorded_by,request_id,source
+                FROM attendance_movements_legacy""")
+            c.execute("DROP TABLE attendance_movements_legacy")
         c.execute("CREATE INDEX IF NOT EXISTS movement_history ON attendance_movements(session_id,student_id,movement_id)")
 
 

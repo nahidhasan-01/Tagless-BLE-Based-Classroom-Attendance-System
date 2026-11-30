@@ -99,7 +99,7 @@ function showView(view) {
 function movementCell(row, session, allowActions = true) {
   const labels = {FIRST_ENTRY:"First entry",TEMPORARY_EXIT:"Temporary exit",RE_ENTRY:"Re-entry",FINAL_EXIT:"Final exit"};
   const events = row.movements || [];
-  let html = events.length ? '<details class="movement-history"><summary>' + esc(labels[row.movement_state] || "History") + ' / ' + events.length + '</summary><ol>' + events.map(item => '<li><strong>' + esc(labels[item.event_type]) + '</strong><br><time>' + esc(item.occurred_at) + '</time><br><small>Professor recorded</small></li>').join('') + '</ol></details>' : '<span class="record-label">' + (row.entry_time ? "No movement history" : "Not entered") + '</span>';
+  let html = events.length ? '<details class="movement-history"><summary>' + esc(labels[row.movement_state] || "History") + ' / ' + events.length + '</summary><ol>' + events.map(item => '<li><strong>' + esc(labels[item.event_type]) + '</strong><br><time>' + esc(item.occurred_at) + '</time><br><small>' + (item.source === "BLE" ? "Bluetooth detected" : "Staff recorded") + '</small></li>').join('') + '</ol></details>' : '<span class="record-label">' + (row.entry_time ? "No movement history" : "Not entered") + '</span>';
   if (session.status === "COMPLETED" && row.entry_time && !row.final_exit_time) html += '<div class="record-label">Session closed - final exit not recorded</div>';
   if (allowActions && session.status === "ACTIVE" && !row.final_exit_time) {
     const outside = row.movement_state === "TEMPORARY_EXIT";
@@ -109,6 +109,14 @@ function movementCell(row, session, allowActions = true) {
     html += '<button class="row-button movement-button" data-action="movement" data-id="' + row.student_id + '" data-status="' + action + '">' + label + '</button>';
   }
   return html;
+}
+function exitTimeCell(row) {
+  const finalExit = row.final_exit_time || row.exit_time;
+  if (finalExit) return esc(timeValue(finalExit));
+  if (row.temporary_exit_time) {
+    return esc(timeValue(row.temporary_exit_time)) + '<br><small>Temporary exit</small>';
+  }
+  return esc(timeValue(null));
 }
 function renderAttendance() {
   if(typeof renderManualAttendance==="function")renderManualAttendance();
@@ -122,7 +130,7 @@ function renderAttendance() {
     !report.data.length ? empty(7, "No students in this session", "Enroll students in this course to build its roster.") :
     !rows.length ? empty(7, "No matching students", "Try a different name or student ID.") :
     rows.map(row => "<tr><td>" + student(row) + '</td><td class="student-id">' + esc(row.university_id) + "</td><td>" + badge(row.status) +
-      '</td><td class="time-cell">' + esc(timeValue(row.entry_time)) + '</td><td class="time-cell">' + esc(timeValue(row.exit_time)) +
+      '</td><td class="time-cell">' + esc(timeValue(row.entry_time)) + '</td><td class="time-cell">' + exitTimeCell(row) +
       '</td><td>' + movementCell(row, report.session) + '</td><td><span class="record-label">' + (row.inferred ? "Inferred" : "Recorded") + "</span></td></tr>").join("");
   const pending = summary?.pending || 0;
   $("#report-note").textContent = pending ? pending + " student" + (pending === 1 ? " is" : "s are") + " pending. Absence is inferred only after completion." :
