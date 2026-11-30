@@ -66,6 +66,9 @@ class ApiClient(address: String) {
 
     fun logout(token: String) { request("/auth/logout", token, "POST") }
 
+    fun attendanceToken(token: String): String =
+        request("/me/attendance-token", token, "POST").getJSONObject("data").getString("student_token")
+
     fun load(token: String): StudentData {
         val courses = request("/courses", token).getJSONArray("data").objects().map {
             Course(it.getInt("course_id"), it.getString("course_code"), it.getString("course_name"), it.optional("semester") ?: "")

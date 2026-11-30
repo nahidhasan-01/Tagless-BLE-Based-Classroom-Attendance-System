@@ -1,12 +1,23 @@
 package com.classroom.student
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.ParcelUuid
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.View
+import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.*
 import java.util.concurrent.Executors
@@ -19,6 +30,13 @@ class MainActivity : Activity() {
     private var tab = "Home"
     private var message = ""
     private var generation = 0
+    private var foreground = false
+    private var attendanceToken: String? = null
+    private var tokenLoading = false
+    private var advertiser: BluetoothLeAdvertiser? = null
+    private var advertisingCallback: AdvertiseCallback? = null
+    private var attendanceStatus = "Enable Bluetooth attendance to check in automatically while UniCheck is open."
+    private var attendanceStatusView: TextView? = null
     private val blue = Color.rgb(49,92,245)
     private val ink = Color.rgb(25,37,64)
     private fun dp(n:Int) = (n * resources.displayMetrics.density).toInt()
@@ -28,6 +46,119 @@ class MainActivity : Activity() {
         if (state.login != null && state.data == null) refresh()
     }
     override fun onDestroy() { generation++; executor.shutdownNow(); super.onDestroy() }
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        startAttendance()
+    }
+    override fun onPause() {
+        foreground = false
+        stopAttendance()
+        super.onPause()
+    }
+    private fun attendancePermissions() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
+    else emptyArray()
+
+    private fun setAttendanceStatus(value: String) {
+        attendanceStatus = value
+        attendanceStatusView?.text = value
+    }
+
+    private fun attendancePreference(login: Login) = "enabled:${state.address}:${login.student.userId}"
+
+    private fun setAttendanceEnabled(enabled: Boolean) {
+        val login = state.login ?: return
+        getSharedPreferences("attendance", MODE_PRIVATE).edit()
+            .putBoolean(attendancePreference(login), enabled).apply()
+        if (enabled) {
+            val missing = attendancePermissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 10)
+            else startAttendance()
+        } else {
+            stopAttendance()
+            setAttendanceStatus("Bluetooth attendance is off.")
+        }
+        render()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 10) startAttendance()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startAttendance() {
+        val login = state.login ?: return
+        if (!foreground || advertisingCallback != null || tokenLoading ||
+            !getSharedPreferences("attendance", MODE_PRIVATE).getBoolean(attendancePreference(login), false)) return
+        if (attendancePermissions().any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            setAttendanceStatus("Allow Nearby devices permission to use Bluetooth attendance.")
+            return
+        }
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            setAttendanceStatus("Turn on Bluetooth, then tap Enable / retry.")
+            return
+        }
+        val radio = adapter.bluetoothLeAdvertiser
+        if (radio == null) {
+            setAttendanceStatus("Bluetooth LE advertising is unavailable on this phone.")
+            return
+        }
+        val token = attendanceToken
+        if (token == null) {
+            val address = state.address
+            tokenLoading = true
+            setAttendanceStatus("Setting up Bluetooth attendance…")
+            executor.execute {
+                val result = runCatching { ApiClient(address).attendanceToken(login.token) }
+                runOnUiThread {
+                    tokenLoading = false
+                    if (isDestroyed || state.login != login) return@runOnUiThread
+                    result.fold({ attendanceToken = it; startAttendance() }, {
+                        setAttendanceStatus(it.message ?: "Attendance setup failed. Tap Enable / retry.")
+                    })
+                }
+            }
+            return
+        }
+        val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+                if (advertisingCallback === this) setAttendanceStatus("Bluetooth attendance is on. Keep UniCheck open.")
+            }
+            override fun onStartFailure(errorCode: Int) {
+                if (advertisingCallback !== this) return
+                advertisingCallback = null
+                advertiser = null
+                setAttendanceStatus("Could not start Bluetooth attendance (error $errorCode). Tap Enable / retry.")
+            }
+        }
+        try {
+            val data = AdvertiseData.Builder().addServiceUuid(ParcelUuid.fromString(token)).build()
+            val settings = AdvertiseSettings.Builder()
+                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setConnectable(false).build()
+            advertisingCallback = callback
+            advertiser = radio
+            radio.startAdvertising(settings, data, callback)
+        } catch (_: IllegalArgumentException) {
+            stopAttendance()
+            setAttendanceStatus("The server returned an invalid Bluetooth attendance token.")
+        } catch (_: SecurityException) {
+            stopAttendance()
+            setAttendanceStatus("Allow Nearby devices permission to use Bluetooth attendance.")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopAttendance() {
+        val callback = advertisingCallback ?: return
+        advertisingCallback = null
+        try { advertiser?.stopAdvertising(callback) } catch (_: SecurityException) {}
+        advertiser = null
+        setAttendanceStatus("Bluetooth attendance paused.")
+    }
     private fun background(block: () -> Any?, done: (Any?) -> Unit) {
         busy = true
         val ticket = generation
@@ -38,7 +169,11 @@ class MainActivity : Activity() {
                 if (isDestroyed || ticket != generation) return@runOnUiThread
                 busy = false
                 result.fold({ done(it) }, {
-                    if (it is ApiException && it.status == 401) state.clearSession()
+                    if (it is ApiException && it.status == 401) {
+                        stopAttendance()
+                        attendanceToken = null
+                        state.clearSession()
+                    }
                     message = it.message ?: "Something went wrong. Please try again."
                     render()
                 })
@@ -46,6 +181,7 @@ class MainActivity : Activity() {
         }
     }
     private fun render() {
+        attendanceStatusView = null
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(246,248,252)); isFillViewport = true }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -63,7 +199,26 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(scroll)
-        text("Classroom.",30,true)
+        body.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.unicheck_logo)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(241, 243, 246))
+                    cornerRadius = dp(10).toFloat()
+                }
+            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+            addView(TextView(this@MainActivity).apply {
+                setText(R.string.app_name)
+                textSize = 30f
+                setTextColor(ink)
+                setTypeface(typeface, Typeface.BOLD)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(10)
+            })
+        })
         text("STUDENT PORTAL",12,true,blue)
         gap(24)
         if (message.isNotEmpty()) { text(message,15,false,Color.rgb(163,52,36)); gap(16) }
@@ -92,6 +247,7 @@ class MainActivity : Activity() {
                 password.text.clear()
                 background({ ApiClient(address).login(username,secret) }) {
                     state.login = it as Login
+                    startAttendance()
                     refresh()
                 }
             }
@@ -114,6 +270,15 @@ class MainActivity : Activity() {
         text(student.name,24,true)
         text("Student ID · ${student.universityId}",15)
         gap(16)
+        text("Bluetooth attendance",16,true)
+        attendanceStatusView = TextView(this).apply {
+            text = attendanceStatus
+            textSize = 14f
+            setTextColor(ink)
+            body.addView(this)
+        }
+        button("Enable / retry",false) { setAttendanceEnabled(true) }
+        button("Turn off Bluetooth attendance",false) { setAttendanceEnabled(false) }
         val nav = LinearLayout(this)
         listOf("Home","Courses","Attendance").forEach { name ->
             nav.addView(Button(this).apply {
@@ -132,7 +297,6 @@ class MainActivity : Activity() {
                 text("Class sessions",20,true)
                 if(data.meetings.isEmpty()) text("No sessions available for your courses yet.",16)
                 data.meetings.forEach { card(it.courseName,"${it.date} · ${it.start}\n${it.status.replace('_',' ')}") }
-                card("BLE attendance · next stage","Automatic classroom detection is not enabled in this version.")
             }
             "Courses" -> {
                 text("My courses",22,true)
@@ -153,6 +317,8 @@ class MainActivity : Activity() {
         button("Sign out",false) {
             val token = state.login!!.token
             val address = state.address
+            stopAttendance()
+            attendanceToken = null
             state.clearSession(); message = ""
             background({
                 try { ApiClient(address).logout(token); true } catch (_: Exception) { false }

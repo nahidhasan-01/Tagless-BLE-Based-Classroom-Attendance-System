@@ -1,7 +1,7 @@
-# Classroom Student — Android prototype
+# UniCheck — Android student app
 
 Native Kotlin app for Android 8.0 or later. Connects to the existing Python FastAPI backend.
-Includes student sign-in, enrolled courses, sessions, personal attendance, recorded entry/exit times, refresh and sign-out. BLE scanning and attendance submission are the next stage and are not implemented here.
+Includes student sign-in, enrolled courses, sessions, personal attendance, and foreground Bluetooth attendance. The phone advertises an opaque token and the classroom ESP32 submits the detection.
 
 ## Test on your Android phone
 
@@ -9,12 +9,12 @@ Includes student sign-in, enrolled courses, sessions, personal attendance, recor
 2. On the phone, enable Developer options (usually Settings > About phone > tap Build number seven times), then USB debugging.
 3. Connect the phone by USB, unlock it and approve the computer's debugging prompt.
 4. Run **Install Student App.cmd** from the project folder. It installs the debug APK and forwards the backend port over USB.
-5. Open **Classroom Student**. Keep the server address `http://127.0.0.1:3000`.
+5. Open **UniCheck**. Keep the server address `http://127.0.0.1:3000`.
 6. Sign in with student ID **S1003** and the password you previously set. Another demo student ID is **S1004**. No default password is embedded in the app. Use **Set Password.cmd** if needed.
 7. Check Courses and Attendance. An empty course list means the professor must enroll this student through the professor dashboard's Students page.
 8. After reconnecting the USB cable, run **Connect Android Phone.cmd** again.
 
-Keep the backend running and USB connected during this prototype. A shared deployment needs an HTTPS backend; the current backend remains bound to this computer's loopback interface.
+The default USB test uses the backend's loopback address. For automatic attendance, follow the [ESP32 setup](../esp32/README.md#unicheck-android-automatic-check-in) so the scanner can reach the backend over Wi-Fi. In the app, tap **Enable / retry**, allow Nearby devices, and keep UniCheck open during the check-in.
 
 ## Build and checks
 
@@ -31,7 +31,7 @@ No emulator or Android Studio is required to install the APK on a physical phone
 - Uses the existing login, profile, courses, sessions and personal-attendance APIs.
 - Student accounts only; professor accounts use the web dashboard.
 - Tokens and student data are held in process memory. Closing the process requires login again. The server expires tokens after 30 minutes.
-- Only the server address is saved on the phone. Passwords and tokens are not written to preferences.
+- The server address and Bluetooth attendance preference are saved on the phone. Passwords and tokens are held in memory.
 - Debug builds permit HTTP only for localhost and emulator loopback. Remote servers require HTTPS. Release builds permit HTTPS only.
 - Entry and exit show "Not recorded" when the backend has no timestamp; inferred attendance is labeled explicitly.
 - Sign-out attempts server token revocation and always clears the phone's session.

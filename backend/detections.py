@@ -2,8 +2,9 @@
 from datetime import datetime
 import hmac
 import os
+import uuid
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from attendance_clock import now_seoul,window_info
@@ -13,6 +14,7 @@ from db import open_database
 
 MAC_PATTERN = r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$'
 TOKEN_PATTERN = r'^[A-Za-z0-9_-]{8,64}$'
+MOBILE_TOKEN_PREFIX = '8f34c1a2'
 
 
 def initialize_detection_tokens(target):
@@ -43,8 +45,30 @@ class DetectionInput(BaseModel):
         return self
 
 
-def create_detection_router(target):
+def create_detection_router(target, auth):
     router = APIRouter()
+
+    @router.post('/api/me/attendance-token', tags=['Detections'])
+    def provision_attendance_token(user=Depends(auth.current_user)):
+        if user['role'] != 'STUDENT':
+            raise HTTPException(403, 'Student account required.')
+        with open_database(target, write=True) as c:
+            c.execute('BEGIN IMMEDIATE')
+            existing = c.execute(
+                """SELECT token, is_active FROM student_tokens
+                   WHERE student_id=? AND token GLOB ? AND length(token)=36
+                   ORDER BY token LIMIT 1""",
+                (user['user_id'], MOBILE_TOKEN_PREFIX + '-*'),
+            ).fetchone()
+            if existing:
+                if not existing['is_active']:
+                    raise HTTPException(403, 'Mobile attendance token is inactive.')
+                token = existing['token']
+            else:
+                token = MOBILE_TOKEN_PREFIX + str(uuid.uuid4())[8:]
+                c.execute('INSERT INTO student_tokens(token, student_id) VALUES (?, ?)',
+                          (token, user['user_id']))
+        return {'data': {'student_token': token}}
 
     @router.post('/api/detections', tags=['Detections'], status_code=201)
     def detect(body: DetectionInput, x_device_key: str = Header(default='')):

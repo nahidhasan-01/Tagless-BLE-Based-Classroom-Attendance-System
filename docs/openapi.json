@@ -2334,6 +2334,30 @@
         }
       }
     },
+    "/api/me/attendance-token": {
+      "post": {
+        "tags": [
+          "Detections"
+        ],
+        "summary": "Provision Attendance Token",
+        "operationId": "provision_attendance_token_api_me_attendance_token_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/api/detections": {
       "post": {
         "tags": [
@@ -2341,15 +2365,27 @@
         ],
         "summary": "Detect",
         "operationId": "detect_api_detections_post",
+        "parameters": [
+          {
+            "name": "x-device-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Device-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/DetectionInput"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2776,17 +2812,47 @@
             "title": "Rssi"
           },
           "tag_id": {
-            "type": "string",
-            "pattern": "^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Tag Id"
+          },
+          "student_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{8,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Token"
+          },
+          "observed_mac": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Mac"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "beacon_id",
-          "rssi",
-          "tag_id"
+          "rssi"
         ],
         "title": "DetectionInput"
       },

@@ -31,5 +31,5 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-echo Installed. Open Classroom Student on your phone.
+echo Installed. Open UniCheck on your phone.
 pause

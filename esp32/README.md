@@ -16,6 +16,28 @@ Keep `secrets.h` uncommitted. The repository ignores `esp32/**/secrets.h`.
 
 ## Testing
 
+### UniCheck Android automatic check-in
+
+1. Give the active scanner a device key. Set `TAGLESS_DEVICE_KEY_1` in
+   the backend environment for beacon 1 and set the same value as
+   `DEVICE_KEY` in the scanner's private `secrets.h`. Use the scanner's
+   actual numeric beacon ID in both configurations.
+2. Restart the updated backend with `HOST=0.0.0.0` and upload the scanner
+   sketch. Use the PC's Wi-Fi IPv4 address in `SERVER_URL`.
+3. Build and install **UniCheck**, sign in with an enrolled test
+   student, and tap **Enable / retry** under **Bluetooth attendance**.
+   Allow Nearby devices if prompted and leave the app open.
+4. Start an attendance session in the scanner's assigned classroom. Bring
+   the phone near the scanner through two scan cycles, then confirm the
+   professor dashboard shows one attendance record.
+
+The app obtains a stable, opaque UUID from the authenticated backend and
+broadcasts it as a 128-bit BLE service UUID. No student name or university
+ID is advertised. A static UUID can be copied, and RSSI indicates proximity
+only. This first version pauses advertising when the app leaves the foreground.
+
+### Legacy named advertiser test
+
 1. Copy `.env.example` to `backend/.env` and set `HOST=0.0.0.0` and `PORT=3000`.
 2. Start the backend and confirm `http://<pc-ip>:3000/api/health` works on the phone.
 3. Create a classroom and active beacon in the admin panel.
@@ -29,8 +51,9 @@ A successful request returns HTTP 201. HTTP 404 and 409 responses usually indica
 
 ## Limitations
 
-- Identity currently depends on a BLE MAC address.
+- The legacy named advertiser test depends on a BLE MAC address.
 - iPhones and other devices may rotate advertised addresses.
 - RSSI threshold `-63` is only a starting value and must be calibrated at the final mounting position.
-- The detection endpoint has no ESP32 authentication.
+- Mobile token detections require the scanner key. Legacy MAC detections
+  also require it when a key is configured for their beacon.
 - The setup is intended only for a trusted local-network classroom demonstration.

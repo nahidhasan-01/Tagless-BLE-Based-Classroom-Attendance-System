@@ -385,6 +385,6 @@ def create_app(path=None):
     app.include_router(create_decision_router(target, auth))
     app.include_router(create_admin_router(target, auth))
     app.include_router(create_session_router(target, auth))
-    app.include_router(create_detection_router(target))
+    app.include_router(create_detection_router(target, auth))
     app.include_router(create_movement_router(target, auth))
     return app

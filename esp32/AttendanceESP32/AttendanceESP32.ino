@@ -8,6 +8,7 @@
 
 const int BEACON_ID = 1;
 const char* ADVERTISER_NAME = "CLASSROOM-STUDENT";
+const char* MOBILE_TOKEN_PREFIX = "8f34c1a2-";
 const int RSSI_THRESHOLD = -63;
 const int CONFIRM_CYCLES = 2;
 const unsigned long COOLDOWN_MS = 60000;
@@ -41,7 +42,7 @@ void connectWifi() {
   }
 }
 
-bool submitDetection(const String& tagId, int rssi) {
+bool submitDetection(const String& identity, const String& mac, bool isMobile, int rssi) {
   if (WiFi.status() != WL_CONNECTED) {
     connectWifi();
     if (WiFi.status() != WL_CONNECTED) {
@@ -53,13 +54,20 @@ bool submitDetection(const String& tagId, int rssi) {
   http.setTimeout(4000);
   http.begin(SERVER_URL);
   http.addHeader("Content-Type", "application/json");
+  if (strlen(DEVICE_KEY) > 0) {
+    http.addHeader("X-Device-Key", DEVICE_KEY);
+  }
 
   String body = "{\"beacon_id\":" + String(BEACON_ID) +
-                ",\"rssi\":" + String(rssi) +
-                ",\"tag_id\":\"" + tagId + "\"}";
+                ",\"rssi\":" + String(rssi);
+  if (isMobile) {
+    body += ",\"student_token\":\"" + identity + "\",\"observed_mac\":\"" + mac + "\"}";
+  } else {
+    body += ",\"tag_id\":\"" + mac + "\"}";
+  }
 
   int status = http.POST(body);
-  Serial.printf("POST %s -> HTTP %d\n", tagId.c_str(), status);
+  Serial.printf("Detection POST -> HTTP %d\n", status);
 
   if (status > 0) {
     Serial.println(http.getString());
@@ -97,11 +105,13 @@ void loop() {
   for (int i = 0; i < results->getCount(); i++) {
     BLEAdvertisedDevice device = results->getDevice(i);
 
-    if (!device.haveName()) {
-      continue;
+    String token;
+    if (device.haveServiceUUID()) {
+      token = String(device.getServiceUUID().toString().c_str());
+      token.toLowerCase();
     }
-
-    if (String(device.getName().c_str()) != ADVERTISER_NAME) {
+    const bool isMobile = token.length() == 36 && token.startsWith(MOBILE_TOKEN_PREFIX);
+    if (!isMobile && (!device.haveName() || String(device.getName().c_str()) != ADVERTISER_NAME)) {
       continue;
     }
 
@@ -113,13 +123,17 @@ void loop() {
     String mac = String(device.getAddress().toString().c_str());
     mac.toLowerCase();
 
-    TagState& tag = tags[mac];
+    const String& identity = isMobile ? token : mac;
+    TagState& tag = tags[identity];
+    if (tag.seen) {
+      continue;
+    }
     tag.seen = true;
     tag.strongCycles =
       (rssi >= RSSI_THRESHOLD) ? tag.strongCycles + 1 : 0;
 
     Serial.printf("%s rssi=%d strong=%d/%d\n",
-                  mac.c_str(), rssi,
+                  isMobile ? "UniCheck device" : mac.c_str(), rssi,
                   tag.strongCycles, CONFIRM_CYCLES);
 
     bool cooledDown =
@@ -127,7 +141,7 @@ void loop() {
       (millis() - tag.lastSentMs > COOLDOWN_MS);
 
     if (tag.strongCycles >= CONFIRM_CYCLES && cooledDown) {
-      if (submitDetection(mac, rssi)) {
+      if (submitDetection(identity, mac, isMobile, rssi)) {
         tag.everSent = true;
         tag.lastSentMs = millis();
       }

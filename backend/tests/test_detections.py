@@ -34,9 +34,17 @@ BODY = {'beacon_id': 1, 'rssi': -35, 'tag_id': '6a:b4:15:19:61:d3'}
 def test_fixed_token_detection(hardware, monkeypatch):
     client, path = hardware
     monkeypatch.setenv('TAGLESS_DEVICE_KEY_1', 'test-device-key')
-    with sqlite3.connect(path) as c:
-        c.execute("INSERT INTO student_tokens(token,student_id) VALUES ('TAGLESS_TEST_001',1)")
-    body = {'beacon_id': 1, 'rssi': -35, 'student_token': 'TAGLESS_TEST_001'}
+    endpoint = '/api/me/attendance-token'
+    assert client.post(endpoint).status_code == 401
+    login = client.post('/api/auth/login', data={'username': 'S1', 'password': 'Test-only-password-2026'})
+    assert login.status_code == 200
+    student_headers = {'Authorization': 'Bearer ' + login.json()['access_token']}
+    provisioning = client.post(endpoint, headers=student_headers)
+    assert provisioning.status_code == 200
+    token = provisioning.json()['data']['student_token']
+    assert token.startswith('8f34c1a2-') and len(token) == 36
+    assert client.post(endpoint, headers=student_headers).json() == provisioning.json()
+    body = {'beacon_id': 1, 'rssi': -35, 'student_token': token}
     headers = {'X-Device-Key': 'test-device-key'}
     assert client.post('/api/detections', json=body).status_code == 401
     assert client.post('/api/detections', json=body | {'student_token': 'UNKNOWN_TOKEN'}, headers=headers).status_code == 404

@@ -8,8 +8,8 @@ A local classroom attendance prototype with a **FastAPI/SQLite backend**, three 
 - **Professor:** today's meetings, course/student details, manual attendance, classroom movements, live attendance refresh, objection reviews, and CSV/print-to-PDF reports.
 - **Student:** enrolled courses and professors, personal attendance and movement history, attendance summaries, objections and professor responses, personal CSV/PDF reports, and password changes.
 - **Attendance:** ESP32 detection API, active-session checks, enforced attendance windows, late classification, manual-record precedence, and historical roster preservation.
-- **ESP32 prototype:** a connectivity-test firmware with BLE name filtering, RSSI confirmation, cooldown handling and Wi-Fi failure reporting is available in `esp32/`. Real-classroom hardware verification remains unfinished.
-- **Android:** student login, courses, class sessions and personal attendance. Phone BLE scanning and ESP32 production provisioning are **not included**; signal filtering and real-classroom hardware verification remain unfinished.
+- **ESP32 prototype:** the firmware in `esp32/` recognizes UniCheck BLE service UUIDs and legacy named advertisers. It confirms proximity over repeated scans and sends detections to the backend. Hardware verification remains pending.
+- **Android:** UniCheck supports sign-in, courses, class sessions, personal attendance and automatic BLE check-in while the app is open. The ESP32 must have a configured scanner key.
 
 No live database, passwords, session tokens, private `.env`, student exports, signing keys, backups or generated builds are published. A fictional demo database is generated locally.
 
