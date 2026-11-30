@@ -11,7 +11,7 @@ document.querySelector('#navigation').addEventListener('click',event=>{
  const selected=button.closest('.navigation-section');
  document.querySelectorAll('.navigation-section').forEach(group=>group.open=group===selected);
 });
-const statusStyles={PRESENT:'present',ACTIVE:'present',APPROVED:'present',OPEN:'present',RECENT:'present',LATE:'late',LEFT_EARLY:'late',PENDING:'pending',SCHEDULED:'pending',FLAGGED:'late',STALE:'late',ABSENT:'absent',DROPPED:'absent',REJECTED:'absent',INACTIVE:'neutral',CANCELLED:'neutral',COMPLETED:'neutral',EXCUSED:'neutral',ARCHIVED:'neutral',MAINTENANCE:'late',NEVER_REPORTED:'neutral',TIMEZONE_UNKNOWN:'neutral',TIME_UNKNOWN:'neutral'};
+const statusStyles={PRESENT:'present',ACTIVE:'present',ENROLLED:'present',APPROVED:'present',OPEN:'present',RECENT:'present',LATE:'late',LEFT_EARLY:'late',PENDING:'pending',SCHEDULED:'pending',FLAGGED:'late',STALE:'late',ABSENT:'absent',DROPPED:'absent',REJECTED:'absent',INACTIVE:'neutral',CANCELLED:'neutral',COMPLETED:'neutral',EXCUSED:'neutral',ARCHIVED:'neutral',MAINTENANCE:'late',NEVER_REPORTED:'neutral',TIMEZONE_UNKNOWN:'neutral',TIME_UNKNOWN:'neutral'};
 const primaryLabels=new Set(['name','full name','student','account','course','course name','course code','university id','university_id','role','access','status','attendance','enrollment','date','actions','action']);
 let polishScheduled=false;
 function polishTables(){
